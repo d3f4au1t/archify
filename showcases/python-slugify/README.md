@@ -1,12 +1,16 @@
 # Python Slugify explorer
 
-A compact example of Archify's continuous repository map: 45 tracked files, 172 functions and methods, and two guided conversion walkthroughs. The core library has 7 files and 17 functions; tests account for most of the remaining declarations.
+Explore 45 tracked files and 172 functions and methods. The overview gives the seven library files their own card so the test suite leaves room for the main code. Two guided flows walk through the conversion steps.
 
-[Download the standalone explorer](python-slugify.html?raw=1) and open the downloaded HTML in a browser. GitHub's file viewer displays the source rather than running the interactive map.
+[Download the explorer](python-slugify.html?raw=1) and open the HTML file in a browser to use the interactive map.
 
-![Selected function and its connections](connections-desktop.jpg)
+![Overview with the slugify library, tests, tools, and docs in distinct colors](overview-desktop.jpg)
 
-Visual reference: the original Archify [Classic architecture example](https://github.com/tt-a1i/archify/blob/11b0d6031853bdae89eed57e7979aabbf0034097/archify/examples/web-app-rendered.html). The shared explorer now follows its faint enclosure outlines, restrained colored fills, subtle dot canvas, and grouped controls. Folder, file, and method colors identify ownership levels; selected connections receive stronger emphasis. Long method names wrap at readable scales, and signatures expand on demand.
+Scroll into a folder to see its files and methods. Click a method to highlight its callers and callees. Open **Details**, then choose **Fit connections** to arrange the immediate neighbors at a readable size. On narrow screens, the graph stacks the cards and wraps long names. **Back to map** returns to the folder and file view.
+
+[Desktop connection view](connections-desktop.jpg) · [Narrow connection view](connections-narrow.jpg)
+
+The tinted cards, dot grid, and open space between connections draw from the original [Archify Classic example](https://github.com/tt-a1i/archify/blob/11b0d6031853bdae89eed57e7979aabbf0034097/archify/examples/web-app-rendered.html).
 
 <details>
 <summary>Original Archify reference</summary>
@@ -14,8 +18,6 @@ Visual reference: the original Archify [Classic architecture example](https://gi
 ![Original Classic architecture styling](original-archify-reference.jpg)
 
 </details>
-
-Scroll to zoom from folders into files and methods. Click a method to highlight its callers and callees, or choose a guided path from **Runtime flows**.
 
 Source: [un33k/python-slugify](https://github.com/un33k/python-slugify/tree/4b6b5b42f050f1ce96899e015247d5e3901cc433), pinned to `4b6b5b42f050f1ce96899e015247d5e3901cc433`. Embedded source retains its [MIT license](SOURCE-LICENSE.txt).
 

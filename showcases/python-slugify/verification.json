@@ -1,7 +1,7 @@
 {
   "ok": true,
   "artifact": "python-slugify.html",
-  "sha256": "c562d54c1cbfab471a9a62e38452d852e67948939c80e6d455fc76c2f96ef003",
+  "sha256": "57ec68154fe4ae5d7facd63901b942cd6548d9838686d923fc2e561177131d14",
   "repository": {
     "url": "https://github.com/un33k/python-slugify",
     "revision": "4b6b5b42f050f1ce96899e015247d5e3901cc433"
@@ -26,7 +26,7 @@
     "edge-endpoints",
     "parent-ownership"
   ],
-  "rendererSha256": "46e2e1aaf47242cdf50212b28f519c27418f538407d73466fe83d02addd8ce43",
+  "rendererSha256": "0a31fdfec0ec376c2e6221667b29e55dcf1d5e7b2e46e391f814c43340dfb3ec",
   "visualReference": {
     "repository": "https://github.com/tt-a1i/archify",
     "revision": "11b0d6031853bdae89eed57e7979aabbf0034097",
@@ -35,35 +35,52 @@
     "screenshot": "original-archify-reference.jpg"
   },
   "verification": {
-    "methodLayout": "Passed 45 files / 172 declarations; no graph or layout-data changes",
-    "labelChecks": [
-      "exact symbol spelling",
-      "two-line underscore wrapping",
-      "long unbroken labels",
-      "Unicode labels",
-      "short labels"
+    "sourceIndexUnchanged": true,
+    "browserChecks": [
+      "single-fixed-canvas",
+      "continuous-pointer-anchored-wheel",
+      "reversible-zoom",
+      "original-folder-file-names-with-descriptive-subtitles",
+      "fit-after-inspector-resize",
+      "file-search-and-method-inventory",
+      "class-groups-and-directed-call-chains",
+      "method-search-source-and-links",
+      "selected-method-highlights-callers-callees-and-edges",
+      "drag-pan-without-accidental-selection",
+      "escape-clears-method-highlights",
+      "trackpad-pinch-wheel",
+      "cancelled-drag-releases-pan",
+      "keyboard-zoom",
+      "guided-runtime-flow",
+      "independent-inspector-scroll",
+      "narrow-canvas-and-docked-details",
+      "narrow-fit-connections-uses-full-canvas",
+      "no-page-scroll-during-zoom",
+      "responsive-header-margins",
+      "reduced-motion",
+      "old-grid-reading-links-refit-selected-box",
+      "embedded-srcdoc-preview"
     ],
-    "visibilityChecks": "6 passed, including small selected methods clearing collapsed ancestor titles",
-    "arrowChecks": "12 scenarios passed; one destination arrowhead and separate reciprocal ports",
-    "designDetector": "No findings",
-    "browser": [
-      "Original Classic example visually inspected in light and dark themes",
-      "Explorer overview, file, and selected-method views inspected",
-      "390, 535, 920, and 1280 pixel layouts checked; no page overflow and header margins retained",
-      "Clicking a method highlights its 6-node / 5-edge neighborhood",
-      "Long method name wraps without changing its spelling",
-      "Signature expands and collapses with mouse and keyboard",
-      "Wheel zoom changes scale while page remains at scroll (0,0)",
-      "Small method selection reveals ancestor headings without overlapping collapsed titles",
-      "Both color themes inspected",
-      "No browser warnings or errors; temporary viewport reset"
+    "layoutChecks": [
+      "Bounded and readable overview cards",
+      "Full method names at five canvas widths",
+      "Separate vertical arrow channels",
+      "Sixteen target-only arrow scenarios"
     ],
-    "screenshot": "connections-desktop.jpg"
+    "visualReview": [
+      "Desktop overview at 1280 \u00d7 850 in dark theme",
+      "Source inspector and horizontal connections at 1280 \u00d7 850 in light theme",
+      "All six function names and five links visible at 535 \u00d7 850 in dark theme"
+    ],
+    "screenshots": [
+      "overview-desktop.jpg",
+      "connections-desktop.jpg",
+      "connections-narrow.jpg"
+    ]
   },
   "notChecked": [
-    "Full Archify release and cross-browser suites were not rerun",
-    "Release ZIP and other previously generated project maps were not rebuilt",
-    "Project code and dependencies were not executed"
+    "Full release and cross-browser suites",
+    "Release ZIP packaging"
   ],
   "callResolution": "All 45 tracked files and 172 declarations are present. 64 of 979 call sites resolve; external and cross-file Python calls remain unresolved."
 }
