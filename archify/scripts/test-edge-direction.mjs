@@ -4,20 +4,25 @@ import vm from 'node:vm';
 
 const html=readFileSync(new URL('../assets/repository-explorer.html',import.meta.url),'utf8');
 const source=html.slice(html.indexOf('function routeReservations('),html.indexOf('function drawEdgeLabels('));
-const colors={edge:'#789',import:'#ab9',reference:'#def',selected:'#abc'};
+const palettes=vm.runInNewContext(html.slice(html.indexOf('const palettes='),html.indexOf('const roleColors='))+'\npalettes');
+const colors=palettes.dark;
 function render(height,kind,vertical=false){
   const root={id:'root'};
   const nodes=new Map(['a','b','c'].map(id=>[id,{id,kind,parent:root.id,path:id}]));
   const visible=[...nodes.values()].map((n,i)=>({n,x:vertical?0:i*400,y:vertical?i*300:0,w:vertical?height:280,h:vertical?280:height,alpha:1}));
-  const strokes=[],heads=[];let path=[];
-  const ctx={save(){},restore(){},setLineDash(){},beginPath(){path=[];},
+  const strokes=[],heads=[],lineColors=[],headColors=[],patterns=[];let path=[],dash=[];
+  const ctx={save(){},restore(){},setLineDash(value){dash=value;},beginPath(){path=[];},
     moveTo(...p){path.push(p);},lineTo(...p){path.push(p);},
     quadraticCurveTo(...p){path.push(p.slice(-2));},closePath(){},
-    stroke(){strokes.push(path);},fill(){heads.push(path);}};
+    stroke(){strokes.push(path);lineColors.push(this.strokeStyle);patterns.push(Array.from(dash));},
+    fill(){heads.push(path);headColors.push(this.fillStyle);}};
   const edges=[{from:'a',to:'b',kind:'call'},{from:'b',to:'a',kind:'call'},{from:'b',to:'c',kind:'reference'}];
-  const scope={ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),nodes,visible,root,data:{edges},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,verticalFiles:false,focus:{ids:new Set()},canvas:{dataset:{}},inScope:()=>true};
+  const scope={ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),nodes,visible,root,data:{edges},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,verticalFiles:false,focus:{ids:new Set(vertical?['b']:[])},canvas:{dataset:{}},inScope:()=>true};
   vm.runInNewContext(source,scope);scope.drawEdges(colors,false);
   assert.equal(heads.length,edges.length,'Each connection ends in exactly one arrowhead');
+  assert.equal(new Set(lineColors).size,edges.length,'Arrows meeting the same card have separate colors');
+  assert.deepEqual(headColors,lineColors,'Arrowheads match their own route colors');
+  assert.deepEqual(patterns,[[],[],[2,4]],'References remain dotted even when color changes');
   for(let i=0;i<edges.length;i++){
     const a=visible.find(v=>v.n.id===edges[i].from),b=visible.find(v=>v.n.id===edges[i].to);
     const axis=p=>vertical?[p[1],p[0]]:p;
@@ -62,6 +67,15 @@ for(const suffix of ['','f','m']){
  ]);
 }
 
+// Direct callers and callees keep different colors regardless of routing order.
+{
+ const outgoing=Array.from({length:9},(_,i)=>({a:{n:nodes.get('a')},b:{n:{id:'neighbor'+i}},kind:'call'}));
+ const original=scope.connectionColors(outgoing,palettes.dark.arrows);
+ const reversed=scope.connectionColors([...outgoing].reverse(),palettes.dark.arrows);
+ assert.equal(new Set(original.values()).size,outgoing.length);
+ for(const edge of outgoing)assert.equal(original.get(edge),reversed.get(edge));
+}
+
 // Busy overview routes still get separate lanes across shared gutters.
 {
  const overview=[
@@ -103,4 +117,4 @@ for(const suffix of ['','f','m']){
  assert.equal(crossing.sharedLength([20,20],[90,20]),40,'A shared parallel stretch is detected');
 }
 
-console.log(JSON.stringify({ok:true,scenarios:20,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings']}));
+console.log(JSON.stringify({ok:true,scenarios:21,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings','distinct-stable-arrow-colors']}));

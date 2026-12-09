@@ -138,7 +138,12 @@ let verticalFiles=innerWidth<=760, mapMaxZoom=5;
 let expandedFile=null, stretchY=1;
 let theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
 const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-const palettes={dark:{bg:'#080d1c',ink:'#f1f5f9',muted:'#a1afc2',line:'#344155',edge:'#a5bbd4',import:'#c2a9fa',reference:'#f0c17c',selected:'#5ce0b5',folder:'rgba(148,163,184,.04)'},light:{bg:'#fff',ink:'#111827',muted:'#536174',line:'#b8c5d2',edge:'#526884',import:'#624596',reference:'#80521d',selected:'#047857',folder:'rgba(70,95,128,.035)'}};
+const palettes={
+ dark:{bg:'#080d1c',ink:'#f1f5f9',muted:'#a1afc2',line:'#344155',selected:'#5ce0b5',folder:'rgba(148,163,184,.04)',
+  arrows:['#70d9ff','#ff975a','#c5aaff','#7de593','#ff9ed3','#ffd266','#88a8ff','#ff7487','#56e0c8']},
+ light:{bg:'#fff',ink:'#111827',muted:'#536174',line:'#b8c5d2',selected:'#047857',folder:'rgba(70,95,128,.035)',
+  arrows:['#006786','#98420a','#6138ad','#287236','#a21c70','#795700','#294bc4','#b42640','#00675c']}
+};
 const roleColors={
  dark:{code:['#73d4ee','#102636'],tests:['#c2a9fa','#231e39'],tools:['#f0c17c','#2e2421'],docs:['#b2c4df','#1b2738'],support:['#a1afc2','#172132']},
  light:{code:['#17687b','#e9f7fc'],tests:['#624596','#f3edff'],tools:['#80521d','#fff4e3'],docs:['#465f80','#edf3fb'],support:['#506176','#eff3f7']}
@@ -739,6 +744,28 @@ function collectConnections(boxes){
  }
  return [...groups.values()];
 }
+function connectionColors(edges,palette){
+ const usage=new Map(),total=palette.map(()=>0),colors=new Map();
+ // Stable connection order keeps colors steady while the camera moves.
+ const ordered=edges.map(edge=>({edge,key:JSON.stringify([edge.a.n.id,edge.b.n.id,edge.kind])}));
+ ordered.sort((a,b)=>a.key.localeCompare(b.key));
+ function usedAt(node){
+  if(!usage.has(node.id))usage.set(node.id,palette.map(()=>0));
+  return usage.get(node.id);
+ }
+ for(const {edge} of ordered){
+  const source=usedAt(edge.a.n),destination=usedAt(edge.b.n);
+  // Prefer a color absent from both endpoints before repeating it elsewhere.
+  let index=0,best=Infinity;
+  for(let i=0;i<palette.length;i++){
+   const cost=(source[i]+destination[i])*(edges.length+1)+total[i];
+   if(cost<best){index=i;best=cost;}
+  }
+  source[index]++;destination[index]++;total[index]++;
+  colors.set(edge,palette[index]);
+ }
+ return colors;
+}
 function drawEdges(p,overview){
  const labels=[];
  if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return labels;}
@@ -765,13 +792,15 @@ function drawEdges(p,overview){
   reserved.reserve(route);
   routes.push({...edge,route});
  }
- for(const {a,b,count,kind,focused,route} of routes.sort((a,b)=>Number(a.focused)-Number(b.focused)||Number(foreground(a))-Number(foreground(b)))){
+ const colors=connectionColors(routes,p.arrows);
+ for(const edge of routes.sort((a,b)=>Number(a.focused)-Number(b.focused)||Number(foreground(a))-Number(foreground(b)))){
+  const {a,b,count,kind,focused,route}=edge;
   const local=a.n.kind==='method'&&b.n.kind==='method'&&a.n.parent===b.n.parent;
   const inView=inScope(a.n)||inScope(b.n);
-  const color=focused?p.selected:kind==='call'?p.edge:p[kind];
+  const color=colors.get(edge);
   ctx.save();
-  ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.42:.87);
-  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2:local?1.5:1.6;
+  ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.58:.92);
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2.3:local?1.5:1.6;
   if(kind!=='call')ctx.setLineDash(kind==='import'?[5,4]:[2,4]);
   paintArrow(route);
   ctx.restore();
@@ -941,7 +970,7 @@ document.addEventListener('pointerdown',event=>{if(!document.getElementById('sea
 document.addEventListener('keydown',event=>{if(event.target.matches('input,textarea,select'))return;if(event.key==='/'){event.preventDefault();search.focus();return;}if(event.key==='Escape'){clearSelection();return;}if(event.target!==canvas)return;if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Backspace'].includes(event.key))event.preventDefault();if(event.key==='+'||event.key==='=')zoom(1.4);if(event.key==='-')zoom(1/1.4);if(event.key==='0')fit(root);if(event.key==='Enter')fit(selected||hit(width/2,height/2));if(event.key==='Backspace')up();if(event.key==='ArrowLeft')target.x+=80;if(event.key==='ArrowRight')target.x-=80;if(event.key==='ArrowUp')target.y+=80;if(event.key==='ArrowDown')target.y-=80;requestDraw();});
 const tour=document.getElementById('tour');for(const [i,flow] of data.flows.entries()){const option=make('option',flow.name);option.value=String(i);tour.append(option);}
 tour.onchange=()=>{if(tour.value==='')return;const flow=data.flows[Number(tour.value)];panelHeader(flow.name,'Source-backed walkthrough');panel.append(make('p','Steps describe control flow; callbacks and inherited hooks may not appear as direct static edges.'));flow.steps.forEach((step,i)=>{const n=nodes.get(step.node);const b=row(n,`${i+1}. ${step.note} · L${step.line}`);panel.append(b);});const first=nodes.get(flow.steps[0]?.node);if(first){selected=first;fit(nodes.get(first.parent)||first);breadcrumb(first);}};
-const defaultStatus=`All ${c.files} tracked files · ${data.repository.revision.slice(0,7)} · solid: static call candidates · dashed: imports / references`;
+const defaultStatus=`All ${c.files} tracked files · ${data.repository.revision.slice(0,7)} · solid: calls · dashed: imports · dotted: references`;
 status.textContent=defaultStatus;
 function resize(){
  const w=stage.clientWidth,h=stage.clientHeight;
