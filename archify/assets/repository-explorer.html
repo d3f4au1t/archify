@@ -552,7 +552,54 @@ function drawLabels(item,p){
  }
  ctx.restore();
 }
-function routeBetween(a,b,boxes,ports,preferVertical,reserved=[]){
+function routeReservations(){
+ // Reserve parallel lanes and box ports independently. Perpendicular segments may cross.
+ const laneGap=5,portGap=10;
+ const lanes=[new Map(),new Map()],ports=new Map();
+ function segment(a,b){
+  const vertical=a[0]===b[0],along=vertical?1:0;
+  return {index:along,track:a[1-along],low:Math.min(a[along],b[along]),high:Math.max(a[along],b[along])};
+ }
+ function sharedLength(a,b){
+  const {index,track,low,high}=segment(a,b);
+  const bucket=Math.floor(track/laneGap);
+  let shared=0;
+  for(let i=bucket-1;i<=bucket+1;i++){
+   for(const used of lanes[index].get(i)||[]){
+    if(Math.abs(track-used.track)<laneGap-1e-6)
+     shared+=Math.max(0,Math.min(high,used.high)-Math.max(low,used.low));
+   }
+  }
+  return shared;
+ }
+ function port(box,side,preferred,min,max){
+  const used=ports.get(box)?.[side]||[];
+  const choices=[preferred,min,max,...used.flatMap(position=>[position-portGap,position+portGap])];
+  let best=preferred,bestCost=Infinity;
+  for(const choice of choices){
+   if(choice<min||choice>max)continue;
+   const crowding=used.reduce((total,position)=>total+Math.max(0,portGap-Math.abs(choice-position)),0);
+   const cost=200*crowding+Math.abs(choice-preferred);
+   if(cost<bestCost){best=choice;bestCost=cost;}
+  }
+  return best;
+ }
+ function reserve({points,endpoints}){
+  for(let i=1;i<points.length;i++){
+   const entry=segment(points[i-1],points[i]);
+   if(entry.low===entry.high)continue;
+   const bucket=Math.floor(entry.track/laneGap),index=lanes[entry.index];
+   if(!index.has(bucket))index.set(bucket,[]);
+   index.get(bucket).push(entry);
+  }
+  for(const [box,side,position] of endpoints){
+   if(!ports.has(box))ports.set(box,[[],[],[],[]]);
+   ports.get(box)[side].push(position);
+  }
+ }
+ return {sharedLength,port,reserve,laneGap};
+}
+function routeBetween(a,b,boxes,ports,preferVertical,reserved=routeReservations()){
  const wraps=(outer,inner)=>outer.x<=inner.x&&outer.y<=inner.y&&
   outer.x+outer.w>=inner.x+inner.w&&outer.y+outer.h>=inner.y+inner.h;
  const obstacles=boxes.filter(box=>box!==a&&box!==b&&!wraps(box,a)&&!wraps(box,b)&&!wraps(a,box)&&!wraps(b,box));
@@ -568,46 +615,75 @@ function routeBetween(a,b,boxes,ports,preferVertical,reserved=[]){
   const gap=Math.abs(end-start);
   if(gap<2)continue;
   const sourceCenter=ay+ah/2,targetCenter=by+bh/2;
-  const centersAlign=Math.abs(sourceCenter-targetCenter)<2;
-  const straight=ports.straight&&centersAlign;
+  const straight=ports.straight&&Math.abs(sourceCenter-targetCenter)<2;
   const outCenter=ah>bh*1.5?clamp(targetCenter,ay+ah*.22,ay+ah*.78):sourceCenter;
   const inCenter=bh>ah*1.5?clamp(sourceCenter,by+bh*.22,by+bh*.78):targetCenter;
-  const tail=straight?sourceCenter:clamp(outCenter+Math.min(ah*.28,25)*ports.out,ay+ah*.12,ay+ah*.88);
-  const tip=straight?sourceCenter:clamp(inCenter-Math.min(bh*.28,25)*ports.in,by+bh*.12,by+bh*.88);
-  const lead=Math.min(13,gap*.3);
+  const outSide=Number(vertical)*2+Number(forward),inSide=Number(vertical)*2+Number(!forward);
+  const aMargin=Math.min(9,ah*.12),bMargin=Math.min(9,bh*.12);
+  const tail=reserved.port(a,outSide,straight?sourceCenter:clamp(outCenter+Math.min(ah*.28,25)*ports.out,ay+aMargin,ay+ah-aMargin),ay+aMargin,ay+ah-aMargin);
+  const tip=reserved.port(b,inSide,straight?sourceCenter:clamp(inCenter-Math.min(bh*.28,25)*ports.in,by+bMargin,by+bh-bMargin),by+bMargin,by+bh-bMargin);
+  const lead=Math.min(13,gap*.25);
   const lane=.27+(ports.out+ports.in-.68)*.41;
-  const detours=new Set([ay-12,by-12,ay+ah+12,by+bh+12]);
-  const candidates=tail===tip?[[[start,tail],[end,tip]]]:
-   [lane,.5,.24,.76].map(stop=>{
-    const middle=start+(end-start)*stop;
-    return [[start,tail],[middle,tail],[middle,tip],[end,tip]];
-   });
-  candidates.push(...[...detours].map(lane=>[
-    [start,tail],[start+lead*direction,tail],[start+lead*direction,lane],
-    [end-lead*direction,lane],[end-lead*direction,tip],[end,tip]
-   ]));
+  const favored=start+(end-start)*lane;
+  const candidates=[];
+  if(tail===tip)candidates.push([[start,tail],[end,tip]]);
+  else {
+   const center=(start+end)/2,clearance=Math.min(4,gap*.25);
+   const tracks=new Set([favored,center,start+clearance*direction,end-clearance*direction]);
+   for(let offset=reserved.laneGap;offset<gap*.5&&offset<=30;offset+=reserved.laneGap){
+    tracks.add(favored-offset);tracks.add(favored+offset);
+    tracks.add(center-offset);tracks.add(center+offset);
+   }
+   for(const middle of tracks){
+    if((middle-start)*direction<clearance-1e-6||(end-middle)*direction<clearance-1e-6)continue;
+    candidates.push([[start,tail],[middle,tail],[middle,tip],[end,tip]]);
+   }
+  }
+  const detours=new Set();
+  for(const padding of [12,12+reserved.laneGap,12+2*reserved.laneGap]){
+   for(const lane of [ay-padding,by-padding,ay+ah+padding,by+bh+padding])detours.add(lane);
+  }
+  const leads=[lead];
+  for(const offset of [-2,-1,1,2]){
+   const distance=lead+offset*reserved.laneGap;
+   if(distance>=Math.min(4,lead)&&distance<gap*.47)leads.push(distance);
+  }
+  function clearestTurn(edge,sign,cross,lane){
+   let bestLead=lead,shared=Infinity;
+   for(const distance of leads){
+    const track=edge+sign*distance;
+    const a=point(edge,cross),b=point(track,cross),c=point(track,lane);
+    const overlap=reserved.sharedLength(a,b)+reserved.sharedLength(b,c);
+    if(overlap<shared){shared=overlap;bestLead=distance;}
+   }
+   return bestLead;
+  }
+  for(const lane of detours){
+   const departure=clearestTurn(start,direction,tail,lane),arrival=clearestTurn(end,-direction,tip,lane);
+   for(const [out,inward] of [[departure,arrival],[lead,lead]]){
+    candidates.push([[start,tail],[start+out*direction,tail],[start+out*direction,lane],
+     [end-inward*direction,lane],[end-inward*direction,tip],[end,tip]]);
+    if(departure===lead&&arrival===lead)break;
+   }
+  }
   for(const points of candidates){
    const screen=points.map(p=>point(...p));
-   let score=vertical===preferVertical?0:18;
+   let score=vertical===preferVertical?0:18,overlap=0;
    for(let i=1;i<screen.length;i++){
     const [x,y]=screen[i-1],[u,v]=screen[i];
     if(x===u&&y===v)continue;
+    overlap+=reserved.sharedLength(screen[i-1],screen[i]);
     score+=Math.abs(u-x)+Math.abs(v-y)+5;
-    for(const segment of reserved){
-     const {vertical,track,min,max}=segment;
-     if((x===u)!==vertical||Math.abs((vertical?x:y)-track)>4)continue;
-     const overlap=Math.min(max,Math.max(vertical?y:x,vertical?v:u))-Math.max(min,Math.min(vertical?y:x,vertical?v:u));
-     if(overlap>0)score+=Math.min(overlap,70)*.9;
-    }
+    if(best&&(overlap>best.overlap||overlap===best.overlap&&score>best.score))break;
     for(const box of obstacles){
      const cross=x===u
       ?x>box.x-3&&x<box.x+box.w+3&&Math.max(y,v)>box.y-3&&Math.min(y,v)<box.y+box.h+3
       :y>box.y-3&&y<box.y+box.h+3&&Math.max(x,u)>box.x-3&&Math.min(x,u)<box.x+box.w+3;
      if(cross)score+=300;
     }
-    if(best&&score>best.score)break;
    }
-   if(!best||score<best.score)best={points:screen,score,breadth:bh};
+   if(!best||overlap<best.overlap||overlap===best.overlap&&score<best.score)
+    best={points:screen,score,overlap,breadth:bh,endpoints:[[a,outSide,tail],[b,inSide,tip]]};
   }
  }
  return best;
@@ -668,42 +744,43 @@ function drawEdges(p,overview){
  if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return labels;}
  const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.27);
  const groups=collectConnections(boxes);
- const departures=new Map(),arrivals=new Map(),reserved=[];
+ const departures=new Map(),arrivals=new Map(),reserved=routeReservations();
  function register(ports,box,edge){if(!ports.has(box))ports.set(box,[]);ports.get(box).push(edge);}
  for(const edge of groups){register(departures,edge.a,edge);register(arrivals,edge.b,edge);}
  const position=(ports,box,edge)=>{
   const list=ports.get(box);
   return .34+.56*(list.indexOf(edge)+.5)/list.length;
  };
- let drawn=0;
- for(const edge of groups.sort((a,b)=>Number(a.focused)-Number(b.focused))){
-  const {a,b,count,kind,focused}=edge;
-  const local=a.n.kind==='method'&&b.n.kind==='method'&&a.n.parent===b.n.parent;
-  const foreground=inScope(a.n)||inScope(b.n);
-  const preferVertical=connectionView?connectionView.vertical:verticalFiles;
+ const routes=[];
+ // Reserve the clearest lanes for highlighted links before routing the background.
+ const preferVertical=connectionView?connectionView.vertical:verticalFiles;
+ const foreground=edge=>inScope(edge.a.n)||inScope(edge.b.n);
+ for(const edge of groups.sort((a,b)=>Number(b.focused)-Number(a.focused)||Number(foreground(b))-Number(foreground(a)))){
+  const {a,b}=edge;
   const reverse=departures.get(b)?.some(other=>other.b===a);
   const ports={out:position(departures,a,edge),in:position(arrivals,b,edge),
    straight:!reverse&&departures.get(a).length===1&&arrivals.get(b).length===1};
   const route=routeBetween(a,b,boxes,ports,preferVertical,reserved);
   if(!route)continue;
-  if(groups.length<=40)for(let i=1;i<route.points.length;i++){
-   const [x,y]=route.points[i-1],[u,v]=route.points[i],vertical=x===u;
-   reserved.push({vertical,track:vertical?x:y,min:vertical?Math.min(y,v):Math.min(x,u),max:vertical?Math.max(y,v):Math.max(x,u)});
-  }
-  drawn++;
+  reserved.reserve(route);
+  routes.push({...edge,route});
+ }
+ for(const {a,b,count,kind,focused,route} of routes.sort((a,b)=>Number(a.focused)-Number(b.focused)||Number(foreground(a))-Number(foreground(b)))){
+  const local=a.n.kind==='method'&&b.n.kind==='method'&&a.n.parent===b.n.parent;
+  const inView=inScope(a.n)||inScope(b.n);
   const color=focused?p.selected:kind==='call'?p.edge:p[kind];
   ctx.save();
-  ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!foreground?.25:groups.length>60?.42:.87);
+  ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.42:.87);
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2:local?1.5:1.6;
   if(kind!=='call')ctx.setLineDash(kind==='import'?[5,4]:[2,4]);
   paintArrow(route);
   ctx.restore();
-  if((focused&&count>1)||(!focus.ids.size&&foreground&&groups.length<=12&&!local)){
+  if((focused&&count>1)||(!focus.ids.size&&inView&&groups.length<=12&&!local)){
    const verb={call:'Calls',import:'Imports',reference:'References'}[kind];
    labels.push({points:route.points,color,value:count>1?verb+' '+count:verb});
   }
  }
- canvas.dataset.visibleEdges=String(drawn);
+ canvas.dataset.visibleEdges=String(routes.length);
  return labels;
 }
 function drawEdgeLabels(labels,p){

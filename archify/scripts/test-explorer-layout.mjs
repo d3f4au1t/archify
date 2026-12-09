@@ -9,7 +9,7 @@ for(const [start,end] of [
  ['function layoutOverview(','function layout(n)'],
  ['function methodLabelLines(','function rounded('],
  ['const connectionFont=','function refreshConnections('],
- ['function routeBetween(','function paintArrow(']
+ ['function routeReservations(','function paintArrow(']
 ])vm.runInContext(html.slice(html.indexOf(start),html.indexOf(end)),scope);
 
 const node=(id,label)=>({id,label});

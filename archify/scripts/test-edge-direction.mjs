@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 const html=readFileSync(new URL('../assets/repository-explorer.html',import.meta.url),'utf8');
-const source=html.slice(html.indexOf('function routeBetween('),html.indexOf('function drawEdgeLabels('));
+const source=html.slice(html.indexOf('function routeReservations('),html.indexOf('function drawEdgeLabels('));
 const colors={edge:'#789',import:'#ab9',reference:'#def',selected:'#abc'};
 function render(height,kind,vertical=false){
   const root={id:'root'};
@@ -62,4 +62,45 @@ for(const suffix of ['','f','m']){
  ]);
 }
 
-console.log(JSON.stringify({ok:true,scenarios:19,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale']}));
+// Busy overview routes still get separate lanes across shared gutters.
+{
+ const overview=[
+  {id:'team',x:20,y:50,w:462,h:102},
+  {id:'core',x:20,y:176,w:219,h:82},
+  {id:'scripts',x:263,y:176,w:219,h:82}
+ ];
+ const boxes=overview.map(({id,...rect})=>({n:{id,path:id,kind:'folder',parent:root.id},...rect,alpha:1,summary:true}));
+ const relations=[
+  ...['call','import','reference'].map(kind=>({from:'team',to:'core',kind})),
+  ...['call','import','reference'].map(kind=>({from:'scripts',to:'team',kind})),
+  ...['call','import'].map(kind=>({from:'scripts',to:'core',kind}))
+ ];
+ for(let i=0;i<42;i++){
+  const from='a'+i,to='b'+i,y=360+i*70;
+  for(const [id,x] of [[from,0],[to,160]])boxes.push({n:{id,path:id,kind:'folder',parent:root.id},x,y,w:120,h:50,alpha:1,summary:true});
+  relations.push({from,to,kind:'call'});
+ }
+ const layout={
+  ctx:{save(){},restore(){},setLineDash(){}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
+  nodes:new Map([root,...boxes.map(b=>b.n)].map(n=>[n.id,n])),visible:boxes,root,data:{edges:relations},
+  edgeMode:'all',selected:null,connectionView:null,verticalFiles:true,focus:{ids:new Set()},canvas:{dataset:{}},inScope:()=>true
+ };
+ vm.runInNewContext(source,layout);
+ const drawn=[];
+ layout.paintArrow=route=>drawn.push(route);
+ layout.drawEdges(colors,true);
+ assert.equal(drawn.length,relations.length);
+ const reserved=layout.routeReservations();
+ for(const route of drawn){
+  for(let i=1;i<route.points.length;i++){
+   assert.ok(reserved.sharedLength(route.points[i-1],route.points[i])<.001,'Distinct arrows must use separate lanes through the same gutter');
+  }
+  reserved.reserve(route);
+ }
+ const crossing=layout.routeReservations();
+ crossing.reserve({points:[[0,20],[60,20]],endpoints:[]});
+ assert.equal(crossing.sharedLength([30,0],[30,50]),0,'A perpendicular crossing is allowed');
+ assert.equal(crossing.sharedLength([20,20],[90,20]),40,'A shared parallel stretch is detected');
+}
+
+console.log(JSON.stringify({ok:true,scenarios:20,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings']}));
