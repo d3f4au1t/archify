@@ -78,6 +78,24 @@ class Callback { void target() {} void setup() { Runnable r = () -> target(); } 
 
 
 class NonJavaRepositoryTests(unittest.TestCase):
+    def test_explicit_python_module_dependencies(self):
+        sources = {
+            'pkg/__init__.py': 'from .core import run, configure',
+            'pkg/core.py': 'import os\nfrom . import extras\nfrom ..outside import private',
+            'pkg/extras.py': '',
+            'tests/test_core.py': 'from pkg import run\nfrom pkg.core import run as local_run\nimport src_only',
+            'src/src_only/__init__.py': '',
+        }
+        trees = {path: builder.ast.parse(source) for path, source in sources.items()}
+        edges = builder.resolve_python_imports(trees)
+        self.assertCountEqual([(edge['from'], edge['to'], edge['line']) for edge in edges], [
+            ('file:pkg/__init__.py', 'file:pkg/core.py', 1),
+            ('file:pkg/core.py', 'file:pkg/__init__.py', 2),
+            ('file:tests/test_core.py', 'file:pkg/__init__.py', 1),
+            ('file:tests/test_core.py', 'file:pkg/core.py', 2),
+            ('file:tests/test_core.py', 'file:src/src_only/__init__.py', 3),
+        ])
+
     def test_builds_python_and_file_only_repositories(self):
         for filename, source, count in [
             ('example.py', 'def helper():\n    return 1\n\ndef run():\n    return helper()\n', 2),

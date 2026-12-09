@@ -4,12 +4,12 @@ import vm from 'node:vm';
 
 const html=readFileSync(new URL('../assets/repository-explorer.html',import.meta.url),'utf8');
 const ctx={measureText:value=>({width:[...value].length*7.8})};
-const scope=vm.createContext({ctx});
+const scope=vm.createContext({ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v))});
 for(const [start,end] of [
  ['function layoutOverview(','function layout(n)'],
  ['function methodLabelLines(','function rounded('],
  ['const connectionFont=','function refreshConnections('],
- ['function verticalConnectionRoute(','function drawEdges(']
+ ['function routeBetween(','function paintArrow(']
 ])vm.runInContext(html.slice(html.indexOf(start),html.indexOf(end)),scope);
 
 const node=(id,label)=>({id,label});
@@ -33,9 +33,12 @@ for(const width of [320,390,503,850,1200]){
  if(vertical)assert.ok(cards[0].y<center.y&&cards.slice(2).every(item=>item.y>center.y));
  else assert.ok(cards[0].x<center.x&&cards.slice(2).every(item=>item.x>center.x));
  if(width===503){
-  const target=cards[4],route=scope.verticalConnectionRoute(center,target,middle.id);
-  assert.equal(route.at(-1)[0],target.x+target.w,'Lower left arrows enter from the center gutter');
-  assert.ok(route[2][0]>cards[2].x+cards[2].w&&route[2][0]<cards[3].x,'A route to the lower row clears both upper cards');
+  const target=cards[4],route=scope.routeBetween(center,target,cards,{out:.62,in:.62},true);
+  assert.ok(route,'The selected method reaches neighbors below the first row');
+  for(const [a,b] of route.points.slice(1).map((point,i)=>[route.points[i],point])){
+   const segment={x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};
+   assert.ok(!cards.slice(2,4).some(box=>intersects(segment,box)),'Far edges use a corridor around closer cards');
+  }
  }
  const overview=scope.layoutOverview(Array.from({length:30},(_,i)=>node(String(i),String(i))),width,650);
  assert.ok(overview.length>1&&overview.length<30,'Overview keeps a readable subset');

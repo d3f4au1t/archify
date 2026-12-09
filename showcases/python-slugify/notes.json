@@ -33,7 +33,7 @@
     }
   ],
   "limitations": [
-    "Python call links resolve same-file lexical calls. Cross-file imports, external libraries, and dynamic dispatch may remain unresolved; inventory coverage is broader than call-resolution coverage.",
+    "Python call links resolve same-file lexical calls. Dashed dependency arrows show explicit imports of tracked Python modules. Cross-file calls, external libraries, and dynamic dispatch may remain unresolved.",
     "Guided paths explain inspected source branches, not a recorded execution. The modern transliteration and Unicode-preservation steps are alternatives.",
     "All tracked files and parsed Python declarations are included. Project code and dependencies were not executed."
   ]

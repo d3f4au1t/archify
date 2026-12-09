@@ -15,11 +15,24 @@ const byId=new Map(data.nodes.map(n=>[n.id,n]));
 const localCall=data.edges.find(e=>{const a=byId.get(e.from),b=byId.get(e.to);return a?.kind==='method'&&b?.kind==='method'&&a.id!==b.id&&a.parent===b.parent&&a.ownerName===b.ownerName;});
 assert.ok(localCall,'Browser verification requires a file with a local method call');
 const method=byId.get(localCall.from),file=byId.get(method.parent);
+const endpointFiles=data.edges.map(e=>[e.from,e.to].map(id=>{
+ const node=byId.get(id);
+ return node.kind==='method'?byId.get(node.parent):node;
+}));
+const linkedAreas=new Set();
+for(const [from,to] of endpointFiles){
+ const a=from.path.split('/')[0],b=to.path.split('/')[0];
+ if(a!==b){linkedAreas.add(a);linkedAreas.add(b);}
+}
+const linkedSiblingFiles=endpointFiles.find(([a,b])=>a!==b&&a.parent===b.parent&&a.parent!=='root'&&
+ data.nodes.filter(n=>n.parent===a.parent).length<=8);
+const linkedFolder=linkedSiblingFiles?byId.get(linkedSiblingFiles[0].parent):null;
 const browser=new ChromeVisualBrowser(findChrome()),session=await browser.sessionPromise,checks=[],captures=[],errors=[];
 browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
 async function evaluate(expression){const r=await browser.cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},session);if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
 async function ready(){await evaluate(`new Promise((resolve,reject)=>{const start=Date.now();let previous='',stable=0;function check(){const c=document.getElementById('canvas');const state=c?.dataset.zoom+':'+c?.dataset.cameraX+':'+c?.dataset.cameraY;if(c?.dataset.ready==='true'&&state===previous)stable++;else stable=0;previous=state;if(stable>5)return resolve();if(Date.now()-start>12000)return reject(new Error('Canvas did not settle'));requestAnimationFrame(check)}check()})`);}
 async function capture(name){const r=await browser.cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);const p=resolve(out,name+'.png');await writeFile(p,Buffer.from(r.data,'base64'));captures.push(p);}
+async function edgeCount(){return evaluate(`Number(document.getElementById('canvas').dataset.visibleEdges)`);}
 async function state(){return evaluate(`(()=>{const c=document.getElementById('canvas'),r=c.getBoundingClientRect();return{k:Number(c.dataset.zoom),x:Number(c.dataset.cameraX),y:Number(c.dataset.cameraY),left:r.x,top:r.y,width:r.width,height:r.height,level:c.dataset.level,pageX:scrollX,pageY:scrollY,selected:document.getElementById('inspector').dataset.node}})()`);}
 function fitsFileEntrance(box,space){
  return box&&box.x>=0&&box.y>=0&&box.x+box.w<=space.width+.1&&box.y<space.height-60;
@@ -36,6 +49,14 @@ try{
  assert.equal(await evaluate('document.querySelectorAll("iframe").length'),0);
  assert.equal(await evaluate('document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth'),true);
  await capture('project');checks.push('single-fixed-canvas');
+ if(linkedAreas.size>0&&linkedAreas.size<=8){
+  assert.ok(await edgeCount()>0,'Overview must draw the links between visible project areas');
+  await evaluate(`(()=>{const e=document.getElementById('edges');e.value='none';e.dispatchEvent(new Event('change'))})()`);await ready();
+  assert.equal(await edgeCount(),0);
+  await evaluate(`(()=>{const e=document.getElementById('edges');e.value='all';e.dispatchEvent(new Event('change'))})()`);await ready();
+  assert.ok(await edgeCount()>0);
+  checks.push('overview-renders-directed-links-and-respects-filter');
+ }
  const before=await state(),point={x:before.left+before.width*.61,y:before.top+before.height*.46};
  const world={x:(point.x-before.left-before.x)/before.k,y:(point.y-before.top-before.y)/before.k};
  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:-35},session);
@@ -82,6 +103,16 @@ try{
  await evaluate(`document.getElementById('fit').click()`);await ready();await capture('narrow-project');
  assert.equal(await evaluate('document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth'),true);
  assert.ok(await evaluate(`document.getElementById('coverage').getBoundingClientRect().width>0`),'Coverage must remain available in narrow preview');
+ if(linkedAreas.size>0&&linkedAreas.size<=8){
+  assert.ok(await edgeCount()>0,'Narrow overview must retain directed links');
+  checks.push('narrow-overview-retains-directed-links');
+ }
+ if(linkedFolder){
+  await search(linkedFolder);await evaluate(`document.querySelector('#inspector .heading button').click()`);await ready();
+  assert.equal((await state()).level,'Files');
+  assert.ok(await edgeCount()>0,'Opening a folder must show the links between its files');
+  await capture('narrow-folder-links');checks.push('folder-renders-directed-file-links');
+ }
  await search(file);assert.ok(await evaluate(`document.getElementById('canvas').dataset.selectedBounds`),'Selected file must remain visible through collapsed ancestors');await capture('narrow-file');assert.ok((await state()).width>=500);assert.ok(await evaluate(`document.getElementById('inspector').getBoundingClientRect().top-document.getElementById('canvas').getBoundingClientRect().bottom>=8`),'Narrow source details must leave the full map width clear');checks.push('narrow-canvas-and-docked-details');
  await evaluate(`document.querySelector('#inspector .heading button').click()`);await ready();
  await evaluate(`document.getElementById('canvas').focus();document.getElementById('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);await ready();
@@ -89,7 +120,7 @@ try{
  await capture('narrow-nested-methods');checks.push('narrow-nested-map-reveals-readable-methods');
  await search(method);
  await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
- assert.equal(await evaluate(`document.getElementById('inspector').hidden`),true);assert.ok(await evaluate(`JSON.parse(document.getElementById('canvas').dataset.highlightedNodes).length>1`));await capture('narrow-highlighted-connections');checks.push('narrow-fit-connections-uses-full-canvas');
+ assert.equal(await evaluate(`document.getElementById('inspector').hidden`),true);assert.ok(await evaluate(`JSON.parse(document.getElementById('canvas').dataset.highlightedNodes).length>1`));assert.ok(await edgeCount()>0);await capture('narrow-highlighted-connections');checks.push('narrow-fit-connections-uses-full-canvas');
  await evaluate(`document.getElementById('fit').click()`);await ready();const narrow=await state();
  for(const delta of [-120,-120,120,120])await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:narrow.left+narrow.width/2,y:narrow.top+narrow.height/2,deltaX:0,deltaY:delta},session);
  await ready();assert.equal((await state()).pageY,0);checks.push('no-page-scroll-during-zoom');

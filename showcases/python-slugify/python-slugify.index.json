@@ -12480,6 +12480,188 @@
   ],
   "edges": [
     {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/special.py",
+      "kind": "import",
+      "line": 1,
+      "text": "from .special import *"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/slugify.py",
+      "kind": "import",
+      "line": 2,
+      "text": "from .slugify import *"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 3,
+      "text": "from .__version__ import __title__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 4,
+      "text": "from .__version__ import __author__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 5,
+      "text": "from .__version__ import __author_email__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 6,
+      "text": "from .__version__ import __description__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 7,
+      "text": "from .__version__ import __url__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 8,
+      "text": "from .__version__ import __license__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 9,
+      "text": "from .__version__ import __copyright__"
+    },
+    {
+      "from": "file:slugify/__init__.py",
+      "to": "file:slugify/__version__.py",
+      "kind": "import",
+      "line": 10,
+      "text": "from .__version__ import __version__"
+    },
+    {
+      "from": "file:slugify/__main__.py",
+      "to": "file:slugify/slugify.py",
+      "kind": "import",
+      "line": 7,
+      "text": "from .slugify import slugify, DEFAULT_SEPARATOR"
+    },
+    {
+      "from": "file:slugify/slugify.py",
+      "to": "file:slugify/_legacy.py",
+      "kind": "import",
+      "line": 10,
+      "text": "from ._legacy import slugify as _legacy_slugify, smart_truncate"
+    },
+    {
+      "from": "file:tests/test_add_uppercase_error.py",
+      "to": "file:slugify/special.py",
+      "kind": "import",
+      "line": 9,
+      "text": "from slugify.special import add_uppercase_char"
+    },
+    {
+      "from": "file:tests/test_legacy.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 7,
+      "text": "from slugify import PRE_TRANSLATIONS"
+    },
+    {
+      "from": "file:tests/test_legacy.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 8,
+      "text": "from slugify import slugify"
+    },
+    {
+      "from": "file:tests/test_legacy.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 9,
+      "text": "from slugify import smart_truncate"
+    },
+    {
+      "from": "file:tests/test_legacy.py",
+      "to": "file:slugify/__main__.py",
+      "kind": "import",
+      "line": 10,
+      "text": "from slugify.__main__ import slugify_params, parse_args"
+    },
+    {
+      "from": "file:tests/test_legacy_backend_errors.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 5,
+      "text": "from slugify import slugify"
+    },
+    {
+      "from": "file:tests/test_modern_combining_marks.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 5,
+      "text": "from slugify import slugify"
+    },
+    {
+      "from": "file:tests/test_modern_combining_marks.py",
+      "to": "file:slugify/slugify.py",
+      "kind": "import",
+      "line": 6,
+      "text": "from slugify.slugify import _replace_disallowed_unicode"
+    },
+    {
+      "from": "file:tests/test_modern_word_boundary.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 3,
+      "text": "from slugify import slugify"
+    },
+    {
+      "from": "file:tests/test_release.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 13,
+      "text": "from slugify import slugify as public_slugify, smart_truncate"
+    },
+    {
+      "from": "file:tests/test_release.py",
+      "to": "file:slugify/__main__.py",
+      "kind": "import",
+      "line": 15,
+      "text": "from slugify.__main__ import main, parse_args, slugify_params"
+    },
+    {
+      "from": "file:tests/test_release.py",
+      "to": "file:tools/legacy_reference.py",
+      "kind": "import",
+      "line": 23,
+      "text": "from tools import legacy_reference"
+    },
+    {
+      "from": "file:tests/test_release.py",
+      "to": "file:tools/check_algorithms.py",
+      "kind": "import",
+      "line": 24,
+      "text": "from tools.check_algorithms import check_differential, check_goldens"
+    },
+    {
+      "from": "file:tools/check_algorithms.py",
+      "to": "file:slugify/__init__.py",
+      "kind": "import",
+      "line": 5,
+      "text": "from slugify import slugify, smart_truncate"
+    },
+    {
       "from": "slugify/__main__.py#main@99",
       "to": "slugify/__main__.py#parse_args@10",
       "kind": "call",
@@ -13181,7 +13363,7 @@
     "callSites": 979,
     "resolvedCalls": 64,
     "unresolvedCalls": 915,
-    "imports": 0
+    "imports": 26
   },
   "limitations": [
     "Pinned committed source; local uncommitted edits and generated/untracked files are excluded.",
@@ -13189,7 +13371,7 @@
     "Solid links are conservative static call candidates, not measured execution. Dynamic dispatch and overloaded calls may be unresolved.",
     "Dashed links are imports or method references, not evidence of execution.",
     "Calls in field initializers and module-level scripts are not method edges. Library bodies and physical robot behavior are not inspected.",
-    "Python call links resolve same-file lexical calls. Cross-file imports, external libraries, and dynamic dispatch may remain unresolved; inventory coverage is broader than call-resolution coverage.",
+    "Python call links resolve same-file lexical calls. Dashed dependency arrows show explicit imports of tracked Python modules. Cross-file calls, external libraries, and dynamic dispatch may remain unresolved.",
     "Guided paths explain inspected source branches, not a recorded execution. The modern transliteration and Unicode-preservation steps are alternatives.",
     "All tracked files and parsed Python declarations are included. Project code and dependencies were not executed."
   ]

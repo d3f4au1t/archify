@@ -1,7 +1,7 @@
 {
   "ok": true,
   "artifact": "python-slugify.html",
-  "sha256": "2059b7c44c5e8b2b8710c7c490e0088c056f84ede1afeaaed874dad0f6238617",
+  "sha256": "fd09bb435a2f9bdf197f5a1ec1404ad95f3f62e5f8b01019b1128fb19aa1ca04",
   "repository": {
     "url": "https://github.com/un33k/python-slugify",
     "revision": "4b6b5b42f050f1ce96899e015247d5e3901cc433"
@@ -15,7 +15,7 @@
     "callSites": 979,
     "resolvedCalls": 64,
     "unresolvedCalls": 915,
-    "imports": 0
+    "imports": 26
   },
   "checks": [
     "all-tracked-files-included",
@@ -26,7 +26,7 @@
     "edge-endpoints",
     "parent-ownership"
   ],
-  "rendererSha256": "b84ced6a256cd21f3c6638df8ceb49349300e092336989481a110de89c4a48c6",
+  "rendererSha256": "6dd0713357652d7ada5c63977fd45d1614d63e1dffdaf63d42ae467d35d36265",
   "visualReference": {
     "repository": "https://github.com/tt-a1i/archify",
     "revision": "11b0d6031853bdae89eed57e7979aabbf0034097",
@@ -35,9 +35,10 @@
     "screenshot": "original-archify-reference.jpg"
   },
   "verification": {
-    "sourceIndexUnchanged": true,
+    "declarationInventoryUnchanged": true,
     "browserChecks": [
       "single-fixed-canvas",
+      "overview-renders-directed-links-and-respects-filter",
       "continuous-pointer-anchored-wheel",
       "reversible-zoom",
       "original-folder-file-names-with-descriptive-subtitles",
@@ -53,6 +54,8 @@
       "keyboard-zoom",
       "guided-runtime-flow",
       "independent-inspector-scroll",
+      "narrow-overview-retains-directed-links",
+      "folder-renders-directed-file-links",
       "narrow-canvas-and-docked-details",
       "narrow-nested-map-reveals-readable-methods",
       "narrow-fit-connections-uses-full-canvas",
@@ -63,31 +66,28 @@
       "embedded-srcdoc-preview"
     ],
     "layoutChecks": [
-      "Bounded and readable overview cards",
-      "Full method names at five canvas widths",
-      "Separate vertical arrow channels",
-      "Sixteen target-only arrow scenarios",
-      "Stable folder slots and readable method cards after file expansion",
-      "Non-overlapping method groups in both orientations"
+      "Bounded overview cards and unobstructed labels at five canvas widths",
+      "Rounded routes use available corridors and distinct attachment points",
+      "Nineteen arrow direction and scale scenarios",
+      "Source-backed local Python imports with exact endpoint paths and source lines"
     ],
     "visualReview": [
-      "Desktop overview at 1280 \u00d7 850 in dark theme",
-      "Source inspector and horizontal connections at 1280 \u00d7 850 in light theme",
-      "All six function names and five links visible at 535 \u00d7 850 in dark theme",
-      "Folder map shows all seven library files at 535 \u00d7 850",
-      "Regular file map shows all eight slugify.py functions in directed groups at 535 \u00d7 850"
+      "Directed overview dependencies at 1280 \u00d7 850 and 535 \u00d7 850 in dark theme",
+      "Directed file dependencies and method calls at 535 \u00d7 850 in dark theme",
+      "Selected method and directed callers and callees at 1280 \u00d7 850 in light theme and 535 \u00d7 850 in dark theme"
     ],
     "screenshots": [
       "overview-desktop.jpg",
-      "connections-desktop.jpg",
-      "connections-narrow.jpg",
+      "overview-narrow.jpg",
       "folders-narrow.jpg",
-      "methods-narrow.jpg"
+      "methods-narrow.jpg",
+      "connections-desktop.jpg",
+      "connections-narrow.jpg"
     ]
   },
   "notChecked": [
     "Full release and cross-browser suites",
     "Release ZIP packaging"
   ],
-  "callResolution": "All 45 tracked files and 172 declarations are present. 64 of 979 call sites resolve; external and cross-file Python calls remain unresolved."
+  "callResolution": "All 45 tracked files and 172 declarations are present. There are 26 local Python import links and 64 of 979 call sites resolve. Cross-file and external Python calls remain unresolved."
 }

@@ -36,8 +36,9 @@ def category(path):
     return 'Build and resources'
 
 
-def python_symbols(path, source):
-    tree = ast.parse(source, filename=path)
+def python_symbols(path, source, tree=None):
+    if tree is None:
+        tree = ast.parse(source, filename=path)
     methods = []
     class Visitor(ast.NodeVisitor):
         def __init__(self):
@@ -90,6 +91,51 @@ def python_symbols(path, source):
         visit_AsyncFunctionDef = visit_FunctionDef
     Visitor().visit(tree)
     return methods
+
+
+def resolve_python_imports(trees):
+    """Find explicit imports between tracked Python modules without importing them."""
+    modules = collections.defaultdict(list)
+    for path in trees:
+        parts = list(Path(path).with_suffix('').parts)
+        if parts[-1] == '__init__':
+            parts.pop()
+        if parts:
+            modules['.'.join(parts)].append(path)
+        if parts[:1] == ['src'] and len(parts) > 1:
+            modules['.'.join(parts[1:])].append(path)
+
+    def file_for(parts):
+        matches = modules.get('.'.join(parts), [])
+        return matches[0] if len(matches) == 1 else None
+
+    edges = {}
+    for path, tree in trees.items():
+        parents = Path(path).parts[:-1]
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            base = []
+            if isinstance(node, ast.ImportFrom):
+                if node.level > len(parents) and node.level:
+                    continue
+                if node.level:
+                    base = list(parents[:len(parents) + 1 - node.level])
+                if node.module:
+                    base.extend(node.module.split('.'))
+            for name in node.names:
+                if isinstance(node, ast.Import):
+                    target = file_for(name.name.split('.'))
+                else:
+                    target = file_for(base)
+                    # Namespace packages and package-local submodule imports may have no separate module body.
+                    if target in (None, path) and name.name != '*':
+                        target = file_for([*base, name.name])
+                if target and target != path:
+                    key = (path, target, node.lineno, node.col_offset)
+                    edges[key] = {'from': 'file:'+path, 'to': 'file:'+target, 'kind': 'import',
+                                  'line': node.lineno, 'text': ast.unparse(node)}
+    return list(edges.values())
 
 
 def resolve_java(index):
@@ -257,11 +303,15 @@ def build(repo, revision, output, notes_path=None):
             index = json.loads(java.stdout)
         imports = resolve_java(index)
         all_methods = index['methods']
+        python_trees = {}
         for path in paths:
             if Path(path).suffix in ('.java', '.py'):
                 sources[path] = (root/path).read_text(encoding='utf-8')
             if path.endswith('.py'):
-                all_methods.extend(python_symbols(path, sources[path]))
+                tree = ast.parse(sources[path], filename=path)
+                python_trees[path] = tree
+                all_methods.extend(python_symbols(path, sources[path], tree))
+        imports.extend(resolve_python_imports(python_trees))
         py_names = collections.defaultdict(list)
         for m in all_methods:
             if m['language'] == 'Python':
@@ -360,17 +410,18 @@ def build(repo, revision, output, notes_path=None):
 def validate(data):
     nodes = data['nodes']
     by_id = {n['id']: n for n in nodes}
+    line_counts = {path: len(source.splitlines()) for path, source in data['sources'].items()}
     assert len(by_id) == len(nodes), 'Duplicate IDs'
     for node in nodes:
         assert node['parent'] is None or node['parent'] in by_id, 'Missing parent'
         if node['kind'] == 'method':
             assert by_id[node['parent']]['kind'] == 'file'
-            lines = data['sources'][node['path']].splitlines()
-            assert 1 <= node['line'] <= node['endLine'] <= len(lines), node['id']
+            assert 1 <= node['line'] <= node['endLine'] <= line_counts[node['path']], node['id']
     for edge in data['edges']:
         assert edge['from'] in by_id and edge['to'] in by_id, 'Missing edge endpoint'
         assert edge['kind'] in ('call', 'reference', 'import')
-        assert edge['line'] >= 1
+        source = by_id[edge['from']]['path']
+        assert 1 <= edge['line'] <= line_counts[source], edge['from']
 
 
 if __name__ == '__main__':
