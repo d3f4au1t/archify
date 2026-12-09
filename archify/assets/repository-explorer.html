@@ -705,7 +705,7 @@ function paintArrow(route){
   };
   ctx.lineTo(...cut(prev));ctx.quadraticCurveTo(...corner,...cut(next));
  }
- ctx.lineTo(...points.at(-1));ctx.stroke();ctx.setLineDash([]);
+ ctx.lineTo(...points.at(-1));ctx.stroke();
  const [x,y]=points.at(-1),[px,py]=points.at(-2),angle=Math.atan2(y-py,x-px);
  const head=Math.min(9,breadth*.24,Math.hypot(x-px,y-py));
  ctx.beginPath();ctx.moveTo(x,y);
@@ -801,7 +801,6 @@ function drawEdges(p,overview){
   ctx.save();
   ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.58:.92);
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2.3:local?1.5:1.6;
-  if(kind!=='call')ctx.setLineDash(kind==='import'?[5,4]:[2,4]);
   paintArrow(route);
   ctx.restore();
   if((focused&&count>1)||(!focus.ids.size&&inView&&groups.length<=12&&!local)){
@@ -970,7 +969,7 @@ document.addEventListener('pointerdown',event=>{if(!document.getElementById('sea
 document.addEventListener('keydown',event=>{if(event.target.matches('input,textarea,select'))return;if(event.key==='/'){event.preventDefault();search.focus();return;}if(event.key==='Escape'){clearSelection();return;}if(event.target!==canvas)return;if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Backspace'].includes(event.key))event.preventDefault();if(event.key==='+'||event.key==='=')zoom(1.4);if(event.key==='-')zoom(1/1.4);if(event.key==='0')fit(root);if(event.key==='Enter')fit(selected||hit(width/2,height/2));if(event.key==='Backspace')up();if(event.key==='ArrowLeft')target.x+=80;if(event.key==='ArrowRight')target.x-=80;if(event.key==='ArrowUp')target.y+=80;if(event.key==='ArrowDown')target.y-=80;requestDraw();});
 const tour=document.getElementById('tour');for(const [i,flow] of data.flows.entries()){const option=make('option',flow.name);option.value=String(i);tour.append(option);}
 tour.onchange=()=>{if(tour.value==='')return;const flow=data.flows[Number(tour.value)];panelHeader(flow.name,'Source-backed walkthrough');panel.append(make('p','Steps describe control flow; callbacks and inherited hooks may not appear as direct static edges.'));flow.steps.forEach((step,i)=>{const n=nodes.get(step.node);const b=row(n,`${i+1}. ${step.note} · L${step.line}`);panel.append(b);});const first=nodes.get(flow.steps[0]?.node);if(first){selected=first;fit(nodes.get(first.parent)||first);breadcrumb(first);}};
-const defaultStatus=`All ${c.files} tracked files · ${data.repository.revision.slice(0,7)} · solid: calls · dashed: imports · dotted: references`;
+const defaultStatus=`All ${c.files} tracked files · ${data.repository.revision.slice(0,7)} · Calls, imports, and references`;
 status.textContent=defaultStatus;
 function resize(){
  const w=stage.clientWidth,h=stage.clientHeight;

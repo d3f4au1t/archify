@@ -22,7 +22,7 @@ function render(height,kind,vertical=false){
   assert.equal(heads.length,edges.length,'Each connection ends in exactly one arrowhead');
   assert.equal(new Set(lineColors).size,edges.length,'Arrows meeting the same card have separate colors');
   assert.deepEqual(headColors,lineColors,'Arrowheads match their own route colors');
-  assert.deepEqual(patterns,[[],[],[2,4]],'References remain dotted even when color changes');
+  assert.deepEqual(patterns,[[],[],[]],'Calls and references use continuous strokes');
   for(let i=0;i<edges.length;i++){
     const a=visible.find(v=>v.n.id===edges[i].from),b=visible.find(v=>v.n.id===edges[i].to);
     const axis=p=>vertical?[p[1],p[0]]:p;
@@ -95,7 +95,7 @@ for(const suffix of ['','f','m']){
   relations.push({from,to,kind:'call'});
  }
  const layout={
-  ctx:{save(){},restore(){},setLineDash(){}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
+  ctx:{save(){},restore(){},setLineDash(pattern){assert.equal(pattern.length,0,'Imports also use continuous strokes');}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
   nodes:new Map([root,...boxes.map(b=>b.n)].map(n=>[n.id,n])),visible:boxes,root,data:{edges:relations},
   edgeMode:'all',selected:null,connectionView:null,verticalFiles:true,focus:{ids:new Set()},canvas:{dataset:{}},inScope:()=>true
  };

@@ -387,8 +387,8 @@ def build(repo, revision, output, notes_path=None):
                          'unresolvedCalls': sum(not c.get('target') for c in calls), 'imports': len(imports)},
             'limitations': ['Pinned committed source; local uncommitted edits and generated/untracked files are excluded.',
                             'Java and Python declarations are parsed; other tracked files appear as file nodes.',
-                            'Solid links are conservative static call candidates, not measured execution. Dynamic dispatch and overloaded calls may be unresolved.',
-                            'Dashed links are imports or method references, not evidence of execution.',
+                            'Call arrows show candidates inferred from the code. Dynamic dispatch and overloaded calls may be unresolved.',
+                            'Imports show dependencies. Method references identify code that can be called later.',
                             'Calls in field initializers and module-level scripts are not method edges. Library bodies and physical robot behavior are not inspected.']+notes.get('limitations', [])}
     validate(data)
     output = Path(output).resolve()
