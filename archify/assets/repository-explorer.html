@@ -188,17 +188,25 @@ function layoutOverview(items,width,height){
  if(!items.length)return [];
  const outer=Math.min(width<600?20:56,width*.08), content=Math.min(1000,width-outer*2);
  const columns=content>=760?3:content>=285?2:1;
- const gap=width<600?24:34, cardW=(content-gap*(columns-1))/columns;
+ const gap=width<600?44:60, cardW=(content-gap*(columns-1))/columns;
  const firstH=height<390?76:102, cardH=height<450?66:82;
  const sideCard=columns===3&&items.length>1?1:0;
- const firstRow=1+sideCard, rows=Math.max(0,Math.floor((height-116-firstH)/(cardH+gap)));
- const n=Math.min(items.length,firstRow+columns*rows);
- const totalH=firstH+Math.ceil((n-firstRow)/columns)*(cardH+gap);
+ const firstRow=1+sideCard, minRowGap=width<600?24:34;
+ const capacity=Math.max(0,Math.floor((height-116-firstH)/(cardH+minRowGap)));
+ const n=Math.min(items.length,firstRow+columns*capacity);
+ const rows=Math.ceil((n-firstRow)/columns);
+ const room=height-104-firstH-rows*cardH;
+ const lowerGap=width<600?20:34;
+ const firstGap=rows?clamp(room-(rows-1)*lowerGap,minRowGap,width<600?68:60):0;
+ const rowGap=rows>1?clamp((room-firstGap)/(rows-1),lowerGap,44):0;
+ const totalH=firstH+rows*cardH+firstGap+Math.max(0,rows-1)*rowGap;
  const left=(width-content)/2, top=Math.max(24,(height-totalH-56)/2);
  return items.slice(0,n).map((node,i)=>{
   if(i<firstRow)return {n:node,w:i?cardW:content-sideCard*(cardW+gap),h:firstH,x:i?left+content-cardW:left,y:top};
-  const offset=i-firstRow;
-  return {n:node,w:cardW,h:cardH,x:left+(offset%columns)*(cardW+gap),y:top+firstH+gap+Math.floor(offset/columns)*(cardH+gap)};
+  const offset=i-firstRow,row=Math.floor(offset/columns);
+  const gutter=width<600&&row===0?Math.min(106,content*.24):gap;
+  const w=(content-gutter*(columns-1))/columns;
+  return {n:node,w,h:cardH,x:left+(offset%columns)*(w+gutter),y:top+firstH+firstGap+row*(cardH+rowGap)};
  });
 }
 function layout(n){
@@ -219,7 +227,7 @@ function layout(n){
   Number(Boolean(b.methodCount))-Number(Boolean(a.methodCount))||a.label.localeCompare(b.label));
  // Child boxes get predictable space at their parent's scale. Only their contents scale with size.
  const columns=Math.max(1,Math.min(n===root?4:2,ordered.length));
- const gap=70, padding=76, cellW=540;
+ const gap=108, padding=88, cellW=540;
  n.header=168;
  let y=n.header+gap/2;
  for(let i=0;i<ordered.length;i+=columns){
@@ -348,7 +356,22 @@ function zoom(factor,x=width/2,y=height/2){
  target={k,x:x-nextX*k,y:y-nextY*k*aspect};
  if(reduced.matches)camera={...target};requestDraw();
 }
-function text(value,x,y,maxWidth,font,color,alpha=1){if(maxWidth<20||alpha<=0)return;ctx.save();ctx.globalAlpha*=alpha;ctx.font=font;ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=3;ctx.lineJoin='round';ctx.fillStyle=color;let s=value;if(ctx.measureText(s).width>maxWidth){while(s.length&&ctx.measureText(s+'…').width>maxWidth)s=s.slice(0,-1);s+='…';}ctx.strokeText(s,x,y);ctx.fillText(s,x,y);ctx.restore();}
+let nodeLabelBounds=null;
+function text(value,x,y,maxWidth,font,color,alpha=1){
+ if(maxWidth<20||alpha<=0)return;
+ ctx.save();ctx.globalAlpha*=alpha;ctx.font=font;ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=3;
+ ctx.lineJoin='round';ctx.fillStyle=color;
+ let s=value;
+ if(ctx.measureText(s).width>maxWidth){
+  while(s.length&&ctx.measureText(s+'…').width>maxWidth)s=s.slice(0,-1);
+  s+='…';
+ }
+ if(nodeLabelBounds&&ctx.globalAlpha>.2){
+  const size=ctx.measureText(s),ascent=size.actualBoundingBoxAscent??14,descent=size.actualBoundingBoxDescent??4;
+  nodeLabelBounds.push({x:x-2,y:y-ascent-2,w:size.width+4,h:ascent+descent+4});
+ }
+ ctx.strokeText(s,x,y);ctx.fillText(s,x,y);ctx.restore();
+}
 function methodLabelLines(value,maxWidth,font){
  ctx.font=font;if(ctx.measureText(value).width<=maxWidth)return[value];
  let end=value.length;while(end>1&&ctx.measureText(value.slice(0,end)).width>maxWidth)end--;
@@ -369,7 +392,7 @@ function wrapConnectionLabel(value,maxWidth){
 }
 function layoutConnections(center,callers,callees,width,height,measure){
  const vertical=width<750, outer=width<500?22:32;
- const gap=vertical?30:44;
+ const gap=vertical?30:62;
  const columns=vertical?(width>=440?2:1):3;
  const cardW=Math.min(278,Math.max(124,(width-2*outer-(columns-1)*gap)/columns));
  const cards=[];
@@ -377,7 +400,7 @@ function layoutConnections(center,callers,callees,width,height,measure){
  function addGroup(group,column){
   if(!group.length)return;
   const cols=vertical&&group.length>1?columns:1;
-  const groupGap=vertical?gap:18;
+  const rowGap=vertical?30:20;
   let y=vertical?cursor:0;
   for(let offset=0;offset<group.length;offset+=cols){
    const row=group.slice(offset,offset+cols).map(n=>{
@@ -387,9 +410,9 @@ function layoutConnections(center,callers,callees,width,height,measure){
    const rowW=row.length*cardW+(row.length-1)*gap;
    const x=vertical?(width-rowW)/2:width/2+(column-1)*(cardW+gap)-cardW/2;
    row.forEach((item,i)=>cards.push({...item,x:x+i*(cardW+gap),y}));
-   y+=Math.max(...row.map(item=>item.h))+groupGap;
+   y+=Math.max(...row.map(item=>item.h))+rowGap;
   }
-  if(vertical)cursor=y;
+  if(vertical)cursor=y-rowGap+62;
  }
  addGroup(callers,0);addGroup([center],1);addGroup(callees,2);
  if(!vertical){
@@ -404,7 +427,8 @@ function layoutConnections(center,callers,callees,width,height,measure){
  const top=Math.min(...cards.map(c=>c.y)),bottom=Math.max(...cards.map(c=>c.y+c.h));
  const visibleSpace=Math.max(80,height-136);
  const selectedCard=cards.find(item=>item.n===center);
- const offset=bottom-top<=visibleSpace?60+(visibleSpace-bottom+top)/2-top:
+ const excess=bottom-top-visibleSpace;
+ const offset=excess<=0?60-excess/2-top:excess<=80?60-top:
   Math.min(60-top,Math.max(height-76-bottom,height*.42-selectedCard.y-selectedCard.h/2));
  for(const item of cards)item.y+=offset;
  return {cards,vertical};
@@ -768,7 +792,7 @@ function connectionColors(edges,palette){
 }
 function drawEdges(p,overview){
  const labels=[];
- if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return labels;}
+ if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return {labels,paths:[]};}
  const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.27);
  const groups=collectConnections(boxes);
  const departures=new Map(),arrivals=new Map(),reserved=routeReservations();
@@ -805,33 +829,75 @@ function drawEdges(p,overview){
   ctx.restore();
   if((focused&&count>1)||(!focus.ids.size&&inView&&groups.length<=12&&!local)){
    const verb={call:'Calls',import:'Imports',reference:'References'}[kind];
-   labels.push({points:route.points,color,value:count>1?verb+' '+count:verb});
+   labels.push({points:route.points,color,count,value:count>1?verb+' '+count:verb});
   }
  }
  canvas.dataset.visibleEdges=String(routes.length);
- return labels;
+ return {labels,paths:labels.length?routes.map(edge=>edge.route.points):[]};
 }
-function drawEdgeLabels(labels,p){
- ctx.save();ctx.font='500 10px system-ui';
- const reserved=[];
- for(const {points,color,value} of labels){
-  const w=ctx.measureText(value).width+12,h=16;
-  const segments=points.slice(1).map(([x,y],i)=>{
-   const [px,py]=points[i];
-   return {x:(x+px)/2,y:(y+py)/2,horizontal:y===py,length:Math.abs(x-px)+Math.abs(y-py)};
-  }).sort((a,b)=>b.length-a.length);
-  for(const segment of segments){
-   if(segment.length<(segment.horizontal?w+8:26))continue;
-   const x=segment.horizontal?segment.x-w/2:segment.x+7,y=segment.y-h/2;
-   if(x<8||y<8||x+w>width-8||y+h>height-60)continue;
-   if(visible.some(box=>(box.n.kind==='method'||box.summary||(box.n.kind==='file'&&!box.n.methodCount)||detail(box.n)<.4)&&
-    box.x<x+w+3&&box.x+box.w>x-3&&box.y<y+h+3&&box.y+box.h>y-3))continue;
-   if(reserved.some(box=>box.x<x+w+4&&box.x+box.w>x-4&&box.y<y+h+4&&box.y+box.h>y-4))continue;
-   reserved.push({x,y,w,h});
-   rounded(x,y,w,h,6);ctx.fillStyle=p.bg;ctx.fill();ctx.strokeStyle=p.line;ctx.lineWidth=1;ctx.stroke();
-   ctx.fillStyle=color;ctx.fillText(value,x+6,y+11.5);
-   break;
+function placeEdgeLabels(labels,paths,cards,frame,measure){
+ const overlaps=(a,b,gap)=>a.x<b.x+b.w+gap&&a.x+a.w>b.x-gap&&a.y<b.y+b.h+gap&&a.y+a.h>b.y-gap;
+ const segments=new Map(),strokes=[],tips=[];
+ for(const points of paths){
+  const path=[];
+  for(let i=1;i<points.length;i++){
+   const [x,y]=points[i-1],[u,v]=points[i];
+   if(x===u&&y===v)continue;
+   const run={x:Math.min(x,u),y:Math.min(y,v),w:Math.abs(x-u),h:Math.abs(y-v)};
+   path.push(run);strokes.push(run);
   }
+  segments.set(points,path);
+  const [x,y]=points.at(-1);
+  tips.push({x:x-9,y:y-9,w:18,h:18});
+ }
+ const occupied=[...cards,...tips],placed=[];
+ for(const {points,color,value} of [...labels].sort((a,b)=>b.count-a.count)){
+  const w=Math.ceil(measure(value))+14,h=20;
+  if(w>frame.right-frame.left||h>frame.bottom-frame.top)continue;
+  const candidates=segments.get(points).filter(run=>Math.max(run.w,run.h)>=20)
+   .sort((a,b)=>(b.w+b.h)-(a.w+a.h));
+  search: for(const run of candidates){
+   const horizontal=run.h===0;
+   const lo=Math.max(horizontal?frame.left:frame.top,(horizontal?run.x:run.y)+10);
+   const hi=Math.min(horizontal?frame.right:frame.bottom,(horizontal?run.x+run.w:run.y+run.h)-10);
+   if(hi<lo)continue;
+   const samples=Math.min(18,Math.max(1,Math.ceil((hi-lo)/16)));
+   const middle=(lo+hi)/2;
+   const anchors=Array.from({length:samples+1},(_,i)=>lo+(hi-lo)*i/samples);
+   anchors.push(middle);anchors.sort((a,b)=>Math.abs(a-middle)-Math.abs(b-middle));
+   for(const gap of [7,12,19,28]){
+    for(const anchor of anchors){
+     for(const direction of horizontal?[-1,1]:[1,-1]){
+      const from=horizontal?[anchor,run.y]:[run.x,anchor];
+      const to=horizontal?[anchor,run.y+gap*direction]:[run.x+gap*direction,anchor];
+      const stem={x:Math.min(from[0],to[0]),y:Math.min(from[1],to[1]),w:Math.abs(to[0]-from[0]),h:Math.abs(to[1]-from[1])};
+      if(occupied.some(item=>overlaps(stem,item,2))||strokes.some(item=>item!==run&&overlaps(stem,item,2)))continue;
+      for(const alignment of [.5,.18,.82]){
+       const label={x:horizontal?clamp(anchor-w*alignment,frame.left,frame.right-w):to[0]-(direction<0?w:0),
+        y:horizontal?to[1]-(direction<0?h:0):clamp(anchor-h*alignment,frame.top,frame.bottom-h),w,h};
+       if(label.x<frame.left||label.y<frame.top||label.x+w>frame.right||label.y+h>frame.bottom)continue;
+       if(occupied.some(item=>overlaps(label,item,5))||strokes.some(item=>overlaps(label,item,4)))continue;
+       placed.push({...label,from,to,color,value});occupied.push(label,stem);
+       break search;
+      }
+     }
+    }
+   }
+  }
+ }
+ return placed;
+}
+function drawEdgeLabels(edges,textBounds,p){
+ const cards=visible.filter(box=>box.n!==root&&box.alpha>.2&&
+  (box.summary||box.n.kind==='method'||(box.n.kind==='file'&&!box.n.methodCount)||detail(box.n)<.5));
+ const frame={left:8,top:connectionView?56:8,right:width-8,bottom:height-66};
+ ctx.save();ctx.font='600 11px system-ui';
+ const placements=placeEdgeLabels(edges.labels,edges.paths,[...cards,...textBounds],frame,value=>ctx.measureText(value).width);
+ for(const {x,y,w,h,from,to,color,value} of placements){
+  ctx.strokeStyle=color;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...to);ctx.stroke();
+  rounded(x,y,w,h,6);ctx.fillStyle=p.bg;ctx.fill();ctx.strokeStyle=p.line;ctx.stroke();
+  ctx.fillStyle=color;ctx.fillText(value,x+7,y+14);
  }
  ctx.restore();
 }
@@ -839,7 +905,7 @@ function breadcrumb(n){const chain=ancestors(n||root).filter((item,i,all)=>!item
 function remember(){
  clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{
-  const params=new URLSearchParams({layout:'calls-v6',axis:verticalFiles?'vertical':'horizontal',
+  const params=new URLSearchParams({layout:'calls-v7',axis:verticalFiles?'vertical':'horizontal',
    x:camera.x.toFixed(2),y:camera.y.toFixed(2),z:camera.k.toFixed(7)});
   if(selected)params.set('node',selected.id);
   if(expandedFile)params.set('file',expandedFile.id);
@@ -873,8 +939,11 @@ function draw(time){
  if(readingScope?.kind==='method')readingScope=nodes.get(readingScope.parent);
  // Connections cross box surfaces, while labels remain above every connection.
  for(const item of visible){drawBox(item,p);drawMethodSections(item,p);}
- drawEdgeLabels(drawEdges(p,coarse>=.5),p);
+ const edgeLabels=drawEdges(p,coarse>=.5);
+ nodeLabelBounds=edgeLabels.labels.length?[]:null;
  for(const item of visible)if(connectionView||Boolean(item.summary)===(coarse>=.5)&&(inScope(item.n)||focus.ids.has(item.n.id)))drawLabels(item,p);
+ if(nodeLabelBounds)drawEdgeLabels(edgeLabels,nodeLabelBounds,p);
+ nodeLabelBounds=null;
  canvas.dataset.highlightedNodes=JSON.stringify([...focus.ids]);canvas.dataset.highlightedEdges=String(focus.edges);
  const offscreen=connectionView&&visible.some(box=>box.y<56||box.y+box.h>height-66||box.x<0||box.x+box.w>width);
  document.getElementById('hint').textContent=connectionView?(offscreen?'Drag to see more connections':''):coarse>.5?'Click a card to explore · Scroll to zoom':focus.ids.size?'Callers and calls highlighted · Click empty canvas to clear':'Scroll or pinch to zoom · Drag to pan';
@@ -987,7 +1056,7 @@ function resize(){
   initialized=true;fit(root,true);
   const p=new URLSearchParams(location.hash.slice(1));
   const k=Number(p.get('z')),x=Number(p.get('x')),y=Number(p.get('y'));
-  const current=p.get('layout')==='calls-v6'&&p.get('axis')===(verticalFiles?'vertical':'horizontal');
+  const current=p.get('layout')==='calls-v7'&&p.get('axis')===(verticalFiles?'vertical':'horizontal');
   const node=nodes.get(p.get('node'));
   if(node)selected=node;
   if(p.get('view')==='connections'&&node?.kind==='method'){fit(node,true);showConnections();}

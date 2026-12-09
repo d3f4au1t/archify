@@ -9,7 +9,8 @@ for(const [start,end] of [
  ['function layoutOverview(','function layout(n)'],
  ['function methodLabelLines(','function rounded('],
  ['const connectionFont=','function refreshConnections('],
- ['function routeReservations(','function paintArrow(']
+ ['function routeReservations(','function paintArrow('],
+ ['function placeEdgeLabels(','function drawEdgeLabels(']
 ])vm.runInContext(html.slice(html.indexOf(start),html.indexOf(end)),scope);
 
 const node=(id,label)=>({id,label});
@@ -48,4 +49,22 @@ for(const width of [320,390,503,850,1200]){
   assert.ok(overview.every(other=>other===box||!intersects(box,other)));
  }
 }
-console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor']}));
+// Two close parallel arrows and a crossing share a corridor with a visible heading.
+const routes=[[[30,96],[365,96]],[[75,116],[365,116]],[[211,40],[211,240]]];
+const badges=routes.map((points,i)=>({points,color:'white',count:3-i,value:['Imports 24','Calls 3','References'][i]}));
+const obstacles=[{x:152,y:54,w:98,h:23}];
+const frame={left:12,top:12,right:390,bottom:280};
+const placements=scope.placeEdgeLabels(badges,routes,obstacles,frame,value=>ctx.measureText(value).width);
+assert.equal(placements.length,badges.length,'All captions fit when the map has open space');
+for(const [i,box] of placements.entries()){
+ assert.ok(placements.every((other,j)=>i===j||!intersects(box,other)),'Captions leave space for one another');
+ assert.ok(obstacles.every(other=>!intersects(box,other)),'Captions clear nearby headings');
+ for(const [[x,y],[u,v]] of routes){
+  assert.ok(!intersects(box,{x:Math.min(x,u)-3,y:Math.min(y,v)-3,w:Math.abs(x-u)+6,h:Math.abs(y-v)+6}),'Captions clear every arrow stroke');
+ }
+ assert.ok(box.x>=frame.left&&box.x+box.w<=frame.right&&box.y>=frame.top&&box.y+box.h<=frame.bottom);
+}
+const filled=[{x:0,y:0,w:400,h:300}];
+assert.equal(scope.placeEdgeLabels(badges,routes,filled,frame,value=>ctx.measureText(value).width).length,0,'A badge waits for a free spot rather than covering the map');
+
+console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions']}));
