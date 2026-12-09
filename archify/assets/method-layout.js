@@ -1,10 +1,11 @@
-function layoutMethods(file, outgoing) {
-  const rowGap = 32, componentGap = 24, blockGap = 88;
-  const rowStride = 80 + rowGap, columnStride = 304 + 128;
+function layoutMethods(file, outgoing, vertical = false) {
+  const cardWidth = 304, cardHeight = 96;
+  const rowGap = 40, componentGap = 24, blockGap = 96;
+  const rowStride = cardHeight + rowGap, columnStride = cardWidth + 132;
   const order = (a, b) => a.line - b.line || a.id.localeCompare(b.id);
   const owners = new Map();
   for (const method of [...file.children].sort(order)) {
-    method.w = 304; method.h = 80; method.header = 0;
+    method.w = cardWidth; method.h = cardHeight; method.header = 0;
     if (!owners.has(method.ownerName)) owners.set(method.ownerName, []);
     owners.get(method.ownerName).push(method);
   }
@@ -62,10 +63,33 @@ function layoutMethods(file, outgoing) {
         if (!columns.has(component.rank)) columns.set(component.rank, []);
         columns.get(component.rank).push(component);
       }
-      let blockHeight = 0;
+      let blockHeight = 0, width = 352;
+      const columnHeights = new Map(), singleRows=[];
       for (const [rank, column] of [...columns].sort((a, b) => a[0] - b[0])) {
         const center = c => c.parents.size ? [...c.parents].reduce((sum, p) => sum + p.center, 0) / c.parents.size : c.members[0].line;
         column.sort((a, b) => center(a) - center(b) || order(a.members[0], b.members[0]));
+        if(vertical){
+          const rows=[];
+          for(const component of column){
+            let row=rows.at(-1);
+            if(!row||row.length+component.members.length>2){row=[];rows.push(row);}
+            component.center=rows.length-1+row.length*.5;
+            for(const method of component.members){
+              if(row.length===2){row=[];rows.push(row);}
+              row.push(method);
+            }
+          }
+          for(const [i,row] of rows.entries()){
+            if(row.length===1)singleRows.push(row[0]);
+            width=Math.max(width,(row.length-1)*388+352);
+            for(const [j,method] of row.entries()){
+              method.x=64+j*388;
+              method.y=blockY+56+blockHeight+i*rowStride;
+            }
+          }
+          blockHeight+=rows.length*rowStride+40;
+          continue;
+        }
         let offset = 0;
         for (const component of column) {
           const start = offset;
@@ -73,11 +97,22 @@ function layoutMethods(file, outgoing) {
           component.center = (start + offset - rowGap) / 2;
           offset += componentGap;
         }
-        blockHeight = Math.max(blockHeight, offset - rowGap - componentGap);
+        const height = offset - rowGap - componentGap;
+        columnHeights.set(rank,height);
+        blockHeight = Math.max(blockHeight,height);
       }
-      const width = (columns.size - 1) * columnStride + 352;
+      // Center shorter ranks on the common call chain instead of lining up their top edges.
+      if(vertical){
+        blockHeight-=rowGap+40;
+        if(width>352)for(const method of singleRows)method.x+=194;
+      }
+      else for(const [rank,column] of columns){
+        const shift=(blockHeight-columnHeights.get(rank))/2;
+        for(const component of column)for(const method of component.members)method.y+=shift;
+      }
+      if(!vertical)width=(columns.size-1)*columnStride+352;
       const names = roots.flatMap(c => c.members.map(m => m.label)).join(', ');
-      section.blocks.push({label: 'Calls from ' + names, x: 64, y: blockY, w: width - 48, h: blockHeight + 56, ids: connected.sort((a,b) => a.x-b.x || a.y-b.y).map(m => m.id)});
+      section.blocks.push({label: 'Calls from ' + names, x: 64, y: blockY, w: width - 48, h: blockHeight + 56, ids: connected.sort(vertical?(a,b)=>a.y-b.y||a.x-b.x:(a,b)=>a.x-b.x||a.y-b.y).map(m => m.id)});
       section.w = Math.max(section.w, width); blockY += blockHeight + 56 + blockGap;
     }
     const unlinked = methods.filter(m => !adjacent.get(m.id).size);
@@ -87,9 +122,13 @@ function layoutMethods(file, outgoing) {
     ];
     for (const [label, members] of groups) {
       if (!members.length) continue;
-      const rows = Math.min(6, members.length), cols = Math.ceil(members.length / rows);
-      members.forEach((m, i) => { m.x = 64 + Math.floor(i / rows) * 368; m.y = blockY + 56 + (i % rows) * rowStride; });
-      const width = (cols - 1) * 368 + 352, height = (rows - 1) * rowStride + 80 + 56;
+      const cols=vertical?Math.min(2,members.length):Math.ceil(members.length/6);
+      const rows=vertical?Math.ceil(members.length/cols):Math.min(6,members.length);
+      members.forEach((m, i) => {
+        m.x=64+(vertical?i%cols:Math.floor(i/rows))*368;
+        m.y=blockY+56+(vertical?Math.floor(i/cols):i%rows)*rowStride;
+      });
+      const width = (cols - 1) * 368 + 352, height = (rows - 1) * rowStride + cardHeight + 56;
       section.blocks.push({label: owner ? label : 'Module functions · source order', x: 64, y: blockY, w: width - 48, h: height, ids: members.map(m => m.id)});
       section.w = Math.max(section.w, width); blockY += height + blockGap;
     }

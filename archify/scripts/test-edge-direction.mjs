@@ -13,7 +13,7 @@ function render(height,kind='method',vertical=false){
     bezierCurveTo(...p){path.push(p);},closePath(){},
     stroke(){strokes.push(path);},fill(){heads.push(path);}};
   const edges=[{from:'a',to:'b',kind:'call'},{from:'b',to:'a',kind:'call'},{from:'b',to:'c',kind:'reference'}];
-  const scope={ctx,nodes,visible,data:{edges},root:{id:'root'},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,focus:{ids:new Set()},canvas:{dataset:{}}};
+  const scope={ctx,nodes,visible,data:{edges},root:{id:'root'},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,verticalFiles:false,focus:{ids:new Set()},canvas:{dataset:{}}};
   vm.runInNewContext(source,scope);scope.drawEdges({edge:'#789',selected:'#abc'});
   assert.equal(heads.length,edges.length,'Exactly one head per connection');
   for(let i=0;i<edges.length;i++){

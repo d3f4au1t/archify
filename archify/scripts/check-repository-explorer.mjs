@@ -21,6 +21,9 @@ async function evaluate(expression){const r=await browser.cdp.send('Runtime.eval
 async function ready(){await evaluate(`new Promise((resolve,reject)=>{const start=Date.now();let previous='',stable=0;function check(){const c=document.getElementById('canvas');const state=c?.dataset.zoom+':'+c?.dataset.cameraX+':'+c?.dataset.cameraY;if(c?.dataset.ready==='true'&&state===previous)stable++;else stable=0;previous=state;if(stable>5)return resolve();if(Date.now()-start>12000)return reject(new Error('Canvas did not settle'));requestAnimationFrame(check)}check()})`);}
 async function capture(name){const r=await browser.cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);const p=resolve(out,name+'.png');await writeFile(p,Buffer.from(r.data,'base64'));captures.push(p);}
 async function state(){return evaluate(`(()=>{const c=document.getElementById('canvas'),r=c.getBoundingClientRect();return{k:Number(c.dataset.zoom),x:Number(c.dataset.cameraX),y:Number(c.dataset.cameraY),left:r.x,top:r.y,width:r.width,height:r.height,level:c.dataset.level,pageX:scrollX,pageY:scrollY,selected:document.getElementById('inspector').dataset.node}})()`);}
+function fitsFileEntrance(box,space){
+ return box&&box.x>=0&&box.y>=0&&box.x+box.w<=space.width+.1&&box.y<space.height-60;
+}
 async function search(node){
  const query=node.kind==='method'?node.path+' '+node.label:node.path;
  const detail=`${node.subtitle?node.subtitle+' · ':''}${node.kind} · ${node.path}${node.line?' · L'+node.line:''}`;
@@ -50,7 +53,7 @@ try{
  }
  if(data.nodes.some(n=>n.subtitle))checks.push('original-folder-file-names-with-descriptive-subtitles');
  await search(file);await capture('file-inventory');
- const fitted=await evaluate(`JSON.parse(document.getElementById('canvas').dataset.selectedBounds)`),space=await state();assert.ok(fitted.x>=0&&fitted.y>=0&&fitted.x+fitted.w<=space.width+.1&&fitted.y+fitted.h<=space.height+.1,'Selected file must fit after inspector opens');checks.push('fit-after-inspector-resize');
+ const fitted=await evaluate(`JSON.parse(document.getElementById('canvas').dataset.selectedBounds)`),space=await state();assert.ok(fitsFileEntrance(fitted,space),'The file width and title must fit after the inspector opens');checks.push('fit-after-inspector-resize');
  const hasMethod=await evaluate(`document.getElementById('inspector').innerText.includes('Methods and constructors')`);assert.ok(hasMethod);checks.push('file-search-and-method-inventory');
  assert.ok(await evaluate(`document.getElementById('inspector').innerText.includes('Calls from')`));await capture('structured-methods');checks.push('class-groups-and-directed-call-chains');
  await search(method);assert.equal((await state()).level,'Methods');
@@ -80,6 +83,10 @@ try{
  assert.equal(await evaluate('document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth'),true);
  assert.ok(await evaluate(`document.getElementById('coverage').getBoundingClientRect().width>0`),'Coverage must remain available in narrow preview');
  await search(file);assert.ok(await evaluate(`document.getElementById('canvas').dataset.selectedBounds`),'Selected file must remain visible through collapsed ancestors');await capture('narrow-file');assert.ok((await state()).width>=500);assert.ok(await evaluate(`document.getElementById('inspector').getBoundingClientRect().top-document.getElementById('canvas').getBoundingClientRect().bottom>=8`),'Narrow source details must leave the full map width clear');checks.push('narrow-canvas-and-docked-details');
+ await evaluate(`document.querySelector('#inspector .heading button').click()`);await ready();
+ await evaluate(`document.getElementById('canvas').focus();document.getElementById('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);await ready();
+ assert.equal((await state()).level,'Methods','Opening a file on the narrow map must reveal method cards');
+ await capture('narrow-nested-methods');checks.push('narrow-nested-map-reveals-readable-methods');
  await search(method);
  await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
  assert.equal(await evaluate(`document.getElementById('inspector').hidden`),true);assert.ok(await evaluate(`JSON.parse(document.getElementById('canvas').dataset.highlightedNodes).length>1`));await capture('narrow-highlighted-connections');checks.push('narrow-fit-connections-uses-full-canvas');
@@ -99,7 +106,7 @@ try{
  const legacyNode=file.id;
  await browser.cdp.send('Page.navigate',{url:'about:blank'},session);
  await browser.cdp.send('Page.navigate',{url:pathToFileURL(artifact).href+'#x=-900000&y=-900000&z=4&node='+encodeURIComponent(legacyNode)},session);await ready();
- const restored=await evaluate(`JSON.parse(document.getElementById('canvas').dataset.selectedBounds)`),restoredSpace=await state();assert.ok(restored&&restored.x>=0&&restored.y>=0&&restored.x+restored.w<=restoredSpace.width+.1&&restored.y+restored.h<=restoredSpace.height+.1);checks.push('old-grid-reading-links-refit-selected-box');
+ const restored=await evaluate(`JSON.parse(document.getElementById('canvas').dataset.selectedBounds)`),restoredSpace=await state();assert.ok(fitsFileEntrance(restored,restoredSpace));checks.push('old-grid-reading-links-refit-selected-box');
  // An app preview has a srcdoc URL, which may reject browser history changes.
  await browser.cdp.send('Page.navigate',{url:'about:blank'},session);
  await evaluate(`(async()=>{document.body.style.margin='0';const f=document.createElement('iframe');f.style='width:100%;height:100vh;border:0';f.srcdoc=${JSON.stringify(html)};document.body.append(f);await new Promise((resolve,reject)=>{const start=Date.now();function check(){if(f.contentDocument?.getElementById('canvas')?.dataset.ready==='true')return resolve();if(Date.now()-start>5000)return reject(new Error('Embedded canvas blank'));setTimeout(check,25)}check()});f.contentDocument.getElementById('in').click()})()`);

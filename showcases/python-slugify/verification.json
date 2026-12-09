@@ -1,7 +1,7 @@
 {
   "ok": true,
   "artifact": "python-slugify.html",
-  "sha256": "57ec68154fe4ae5d7facd63901b942cd6548d9838686d923fc2e561177131d14",
+  "sha256": "2059b7c44c5e8b2b8710c7c490e0088c056f84ede1afeaaed874dad0f6238617",
   "repository": {
     "url": "https://github.com/un33k/python-slugify",
     "revision": "4b6b5b42f050f1ce96899e015247d5e3901cc433"
@@ -26,7 +26,7 @@
     "edge-endpoints",
     "parent-ownership"
   ],
-  "rendererSha256": "0a31fdfec0ec376c2e6221667b29e55dcf1d5e7b2e46e391f814c43340dfb3ec",
+  "rendererSha256": "b84ced6a256cd21f3c6638df8ceb49349300e092336989481a110de89c4a48c6",
   "visualReference": {
     "repository": "https://github.com/tt-a1i/archify",
     "revision": "11b0d6031853bdae89eed57e7979aabbf0034097",
@@ -54,6 +54,7 @@
       "guided-runtime-flow",
       "independent-inspector-scroll",
       "narrow-canvas-and-docked-details",
+      "narrow-nested-map-reveals-readable-methods",
       "narrow-fit-connections-uses-full-canvas",
       "no-page-scroll-during-zoom",
       "responsive-header-margins",
@@ -65,17 +66,23 @@
       "Bounded and readable overview cards",
       "Full method names at five canvas widths",
       "Separate vertical arrow channels",
-      "Sixteen target-only arrow scenarios"
+      "Sixteen target-only arrow scenarios",
+      "Stable folder slots and readable method cards after file expansion",
+      "Non-overlapping method groups in both orientations"
     ],
     "visualReview": [
       "Desktop overview at 1280 \u00d7 850 in dark theme",
       "Source inspector and horizontal connections at 1280 \u00d7 850 in light theme",
-      "All six function names and five links visible at 535 \u00d7 850 in dark theme"
+      "All six function names and five links visible at 535 \u00d7 850 in dark theme",
+      "Folder map shows all seven library files at 535 \u00d7 850",
+      "Regular file map shows all eight slugify.py functions in directed groups at 535 \u00d7 850"
     ],
     "screenshots": [
       "overview-desktop.jpg",
       "connections-desktop.jpg",
-      "connections-narrow.jpg"
+      "connections-narrow.jpg",
+      "folders-narrow.jpg",
+      "methods-narrow.jpg"
     ]
   },
   "notChecked": [

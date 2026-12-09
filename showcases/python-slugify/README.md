@@ -6,7 +6,11 @@ Explore 45 tracked files and 172 functions and methods. The overview gives the s
 
 ![Overview with the slugify library, tests, tools, and docs in distinct colors](overview-desktop.jpg)
 
-Scroll into a folder to see its files and methods. Click a method to highlight its callers and callees. Open **Details**, then choose **Fit connections** to arrange the immediate neighbors at a readable size. On narrow screens, the graph stacks the cards and wraps long names. **Back to map** returns to the folder and file view.
+Scroll into a folder to see its files, then zoom into a file to follow its call chains. Files keep their source names and sit inside the folder outline. Methods are grouped inside the file, with call chains running down the map on narrow screens and across it on wider screens.
+
+[Narrow folder map](folders-narrow.jpg) · [Narrow method map](methods-narrow.jpg)
+
+Click a method to highlight its callers and callees. Open **Details**, then choose **Fit connections** to arrange the immediate neighbors. **Back to map** returns to the folder and file view.
 
 [Desktop connection view](connections-desktop.jpg) · [Narrow connection view](connections-narrow.jpg)
 

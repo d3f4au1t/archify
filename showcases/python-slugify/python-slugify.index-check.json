@@ -1,7 +1,7 @@
 {
   "ok": true,
   "artifact": "python-slugify.html",
-  "sha256": "57ec68154fe4ae5d7facd63901b942cd6548d9838686d923fc2e561177131d14",
+  "sha256": "2059b7c44c5e8b2b8710c7c490e0088c056f84ede1afeaaed874dad0f6238617",
   "repository": {
     "url": "https://github.com/un33k/python-slugify",
     "revision": "4b6b5b42f050f1ce96899e015247d5e3901cc433"
