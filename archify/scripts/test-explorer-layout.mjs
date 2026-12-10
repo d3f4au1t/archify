@@ -30,6 +30,8 @@ for(const width of [320,390,503,850,1200]){
   assert.ok(cards.every(other=>other===box||!intersects(box,other)));
  }
  const center=cards[1];
+ assert.equal(center.x+center.w/2,width/2,'The selected block stays centered horizontally');
+ assert.equal(center.y+center.h/2,(650-10)/2,'Neighbor count does not push the selected block away from center');
  assert.ok(center.y>=60&&center.y+center.h<=650-60,'Selection stays between the toolbars');
  if(vertical)assert.ok(cards[0].y<center.y&&cards.slice(2).every(item=>item.y>center.y));
  else assert.ok(cards[0].x<center.x&&cards.slice(2).every(item=>item.x>center.x));
@@ -49,6 +51,26 @@ for(const width of [320,390,503,850,1200]){
   assert.ok(overview.every(other=>other===box||!intersects(box,other)));
  }
 }
+
+const names=[['root','','folder'],['area','area','folder','root'],['entry','area/run.py','file','area'],
+ ['run','area/run.py','method','entry'],['helper','area/run.py','method','entry'],['support','support','folder','root'],
+ ['util','support/util.py','file','support'],['read','support/util.py','method','util']];
+const byId=new Map(names.map(([id,path,kind,parent])=>[id,{id,label:id,path,kind,parent}]));
+const links=[{from:'run',to:'helper',kind:'call'},{from:'run',to:'run',kind:'call'},
+ {from:'run',to:'read',kind:'call'},{from:'read',to:'run',kind:'reference'},
+ {from:'entry',to:'util',kind:'import'},{from:'helper',to:'read',kind:'call'}];
+for(const [id,peer] of [['area','support'],['entry','util']]){
+ const graph=scope.connectionNeighborhood(byId.get(id),links,byId);
+ assert.equal(graph.total,4,'Every link across a block boundary contributes to the connection count');
+ assert.deepEqual([...graph.neighbors.keys()],[peer],'Cross-boundary links use the nearest peer at the selected level');
+ assert.equal(graph.neighbors.get(peer).incoming,1);
+ assert.equal(graph.neighbors.get(peer).outgoing,3);
+ assert.equal(graph.links.find(link=>link.kind==='call').count,2,'Repeated calls share one directed arrow');
+}
+const method=scope.connectionNeighborhood(byId.get('run'),links,byId);
+assert.deepEqual([...method.neighbors.keys()],['helper','read'],'Method views retain exact method endpoints');
+assert.equal(method.links.find(link=>link.from==='run'&&link.to==='run').count,1,'Recursive calls remain visible');
+assert.equal(scope.connectionNeighborhood(byId.get('util'),[],byId).total,0,'Unlinked blocks still have a neighborhood');
 // Two close parallel arrows and a crossing share a corridor with a visible heading.
 const routes=[[[30,96],[365,96]],[[75,116],[365,116]],[[211,40],[211,240]]];
 const badges=routes.map((points,i)=>({points,color:'white',count:3-i,value:['Imports 24','Calls 3','References'][i]}));
@@ -67,4 +89,4 @@ for(const [i,box] of placements.entries()){
 const filled=[{x:0,y:0,w:400,h:300}];
 assert.equal(scope.placeEdgeLabels(badges,routes,filled,frame,value=>ctx.measureText(value).width).length,0,'A badge waits for a free spot rather than covering the map');
 
-console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions']}));
+console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions','centered-selection','folder-and-file-link-projection','method-neighbors-and-recursion','unlinked-blocks']}));
