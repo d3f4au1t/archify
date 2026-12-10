@@ -44,7 +44,16 @@ h1{font-size:20px;line-height:1.3;letter-spacing:-.02em;margin:0;overflow:hidden
 #workspace{flex:1;position:relative;min-height:0;display:flex;gap:16px;padding:8px var(--space) 16px;overflow:hidden}
 #stage{flex:1;min-width:0;min-height:0;position:relative;overflow:hidden;background-color:var(--canvas);background-image:radial-gradient(var(--dot) .75px,transparent .75px);background-size:24px 24px;border:1px solid var(--line);border-radius:16px}
 canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas.edge-hover{cursor:help}
 canvas.dragging{cursor:grabbing}
+#edge-tooltip{position:absolute;z-index:3;width:max-content;max-width:min(300px,calc(100% - 16px));padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px #0003;pointer-events:none}
+#edge-tooltip[hidden]{display:none}
+#edge-tooltip strong{display:flex;align-items:center;gap:7px;font-size:12px}
+#edge-tooltip strong::before{content:'';width:8px;height:8px;flex:none;border-radius:50%;background:var(--edge-color)}
+#edge-tooltip dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;margin:7px 0 0;font-size:12px;line-height:1.35}
+#edge-tooltip dt,#edge-tooltip small{color:var(--muted)}
+#edge-tooltip dd{margin:0;overflow-wrap:anywhere}
+#edge-tooltip small{display:block;margin-top:2px;font-size:11px}
 .canvas-controls{position:absolute;bottom:16px;left:16px;display:flex;gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .canvas-controls button{border-color:transparent;min-width:44px;min-height:44px;padding-inline:9px;font-size:13px}
 .canvas-controls :is(#in,#out){font-size:18px}
@@ -113,6 +122,10 @@ footer{flex:none;display:flex;align-items:center;gap:24px;padding:0 var(--space)
  <div id="connection-bar" hidden><span>Direct connections</span><button id="back-to-map">Back to map</button></div>
  <div class="canvas-controls" aria-label="Map navigation"><button id="out" aria-label="Zoom out">−</button><button id="fit">Overview</button><button id="in" aria-label="Zoom in">+</button><button id="parent" aria-label="Zoom to enclosing box">Up</button><button id="details" aria-controls="inspector" aria-expanded="false" hidden>Details</button></div>
  <div id="hint">Scroll or pinch to zoom · Drag to pan · Double-click a box to enter</div>
+ <div id="edge-tooltip" role="tooltip" hidden>
+  <strong></strong>
+  <dl><dt>From</dt><dd></dd><dt>To</dt><dd></dd></dl>
+ </div>
  </section>
  <aside id="inspector" aria-label="Source details" hidden></aside>
 </main>
@@ -136,6 +149,9 @@ let focus={ids:new Set(),containers:new Set(),edges:0},readingPath=new Set(),rea
 let connectionView=null, overviewCards=[], readingScope=null;
 let verticalFiles=innerWidth<=760, mapMaxZoom=5;
 let expandedFile=null, stretchY=1;
+let drawnRoutes=[], drawnEdgeLabels=[], edgePointer=null, tooltipKey=null;
+const edgeTooltip=document.getElementById('edge-tooltip');
+const tooltipType=edgeTooltip.querySelector('strong'),tooltipEndpoints=edgeTooltip.querySelectorAll('dd');
 let theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
 const reduced=matchMedia('(prefers-reduced-motion:reduce)');
 const palettes={
@@ -717,24 +733,68 @@ function routeBetween(a,b,boxes,ports,preferVertical,reserved=routeReservations(
  }
  return best;
 }
-function paintArrow(route){
- const {points,breadth}=route;
- ctx.beginPath();ctx.moveTo(...points[0]);
+function arrowGeometry({points,breadth}){
+ const corners=[];
  for(let i=1;i<points.length-1;i++){
-  const prev=points[i-1],corner=points[i],next=points[i+1];
+  const corner=points[i];
   const cut=p=>{
    const length=Math.hypot(p[0]-corner[0],p[1]-corner[1]);
    const t=length?Math.min(7/length,.5):0;
-   return[corner[0]+t*(p[0]-corner[0]),corner[1]+t*(p[1]-corner[1])];
+   return [corner[0]+t*(p[0]-corner[0]),corner[1]+t*(p[1]-corner[1])];
   };
-  ctx.lineTo(...cut(prev));ctx.quadraticCurveTo(...corner,...cut(next));
+  corners.push([cut(points[i-1]),corner,cut(points[i+1])]);
+ }
+ const tip=points.at(-1),[x,y]=tip,[px,py]=points.at(-2),angle=Math.atan2(y-py,x-px);
+ const size=Math.min(9,breadth*.24,Math.hypot(x-px,y-py));
+ const head=[tip,...[-.48,.48].map(turn=>[x-size*Math.cos(angle+turn),y-size*Math.sin(angle+turn)])];
+ return {corners,head};
+}
+function paintArrow(route){
+ const {points,geometry:{corners,head}}=route;
+ ctx.beginPath();ctx.moveTo(...points[0]);
+ for(const [start,corner,end] of corners){
+  ctx.lineTo(...start);ctx.quadraticCurveTo(...corner,...end);
  }
  ctx.lineTo(...points.at(-1));ctx.stroke();
- const [x,y]=points.at(-1),[px,py]=points.at(-2),angle=Math.atan2(y-py,x-px);
- const head=Math.min(9,breadth*.24,Math.hypot(x-px,y-py));
- ctx.beginPath();ctx.moveTo(x,y);
- for(const turn of [-.48,.48])ctx.lineTo(x-head*Math.cos(angle+turn),y-head*Math.sin(angle+turn));
- ctx.closePath();ctx.fill();
+ ctx.beginPath();ctx.moveTo(...head[0]);ctx.lineTo(...head[1]);ctx.lineTo(...head[2]);ctx.closePath();ctx.fill();
+}
+function nearestArrow(routes,labels,{x,y}){
+ const label=labels.find(box=>x>=box.x&&x<=box.x+box.w&&y>=box.y&&y<=box.y+box.h);
+ if(label)return label.edge;
+ function distanceSquared([ax,ay],[bx,by]){
+  const dx=bx-ax,dy=by-ay;
+  const fraction=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
+  return (x-ax-fraction*dx)**2+(y-ay-fraction*dy)**2;
+ }
+ let found=null,best=36;
+ // Check the topmost arrow first when strokes meet at the same point.
+ for(let i=routes.length-1;i>=0;i--){
+  const edge=routes[i],{points,geometry:{corners,head}}=edge.route;
+  const [tx,ty]=head[0];
+  if(Math.abs(x-tx)<10&&Math.abs(y-ty)<10){
+   const sides=head.map(([ax,ay],j)=>{
+    const [bx,by]=head[(j+1)%head.length];
+    return (bx-ax)*(y-ay)-(by-ay)*(x-ax);
+   });
+   if(sides.every(side=>side>=0)||sides.every(side=>side<=0))return edge;
+  }
+  if(points.every(p=>p[0]>x+6)||points.every(p=>p[0]<x-6)||
+   points.every(p=>p[1]>y+6)||points.every(p=>p[1]<y-6))continue;
+  let previous=points[0],distance=Infinity;
+  for(const [start,corner,end] of corners){
+   distance=Math.min(distance,distanceSquared(previous,start));
+   previous=start;
+   for(const t of [.25,.5,.75,1]){
+    const u=1-t;
+    const sample=[u*u*start[0]+2*u*t*corner[0]+t*t*end[0],u*u*start[1]+2*u*t*corner[1]+t*t*end[1]];
+    distance=Math.min(distance,distanceSquared(previous,sample));
+    previous=sample;
+   }
+  }
+  distance=Math.min(distance,distanceSquared(previous,head[0]));
+  if(distance<best){best=distance;found=edge;}
+ }
+ return found;
 }
 function collectConnections(boxes){
  const drawn=new Map(boxes.map(box=>[box.n.id,box]));
@@ -791,8 +851,8 @@ function connectionColors(edges,palette){
  return colors;
 }
 function drawEdges(p,overview){
- const labels=[];
- if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return {labels,paths:[]};}
+ const labels=[],routes=[];
+ if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return {labels,routes};}
  const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.27);
  const groups=collectConnections(boxes);
  const departures=new Map(),arrivals=new Map(),reserved=routeReservations();
@@ -802,7 +862,6 @@ function drawEdges(p,overview){
   const list=ports.get(box);
   return .34+.56*(list.indexOf(edge)+.5)/list.length;
  };
- const routes=[];
  // Reserve the clearest lanes for highlighted links before routing the background.
  const preferVertical=connectionView?connectionView.vertical:verticalFiles;
  const foreground=edge=>inScope(edge.a.n)||inScope(edge.b.n);
@@ -814,6 +873,7 @@ function drawEdges(p,overview){
   const route=routeBetween(a,b,boxes,ports,preferVertical,reserved);
   if(!route)continue;
   reserved.reserve(route);
+  route.geometry=arrowGeometry(route);
   routes.push({...edge,route});
  }
  const colors=connectionColors(routes,p.arrows);
@@ -822,6 +882,7 @@ function drawEdges(p,overview){
   const local=a.n.kind==='method'&&b.n.kind==='method'&&a.n.parent===b.n.parent;
   const inView=inScope(a.n)||inScope(b.n);
   const color=colors.get(edge);
+  edge.color=color;
   ctx.save();
   ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.58:.92);
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2.3:local?1.5:1.6;
@@ -829,11 +890,11 @@ function drawEdges(p,overview){
   ctx.restore();
   if((focused&&count>1)||(!focus.ids.size&&inView&&groups.length<=12&&!local)){
    const verb={call:'Calls',import:'Imports',reference:'References'}[kind];
-   labels.push({points:route.points,color,count,value:count>1?verb+' '+count:verb});
+   labels.push({edge,points:route.points,color,count,value:count>1?verb+' '+count:verb});
   }
  }
  canvas.dataset.visibleEdges=String(routes.length);
- return {labels,paths:labels.length?routes.map(edge=>edge.route.points):[]};
+ return {labels,routes};
 }
 function placeEdgeLabels(labels,paths,cards,frame,measure){
  const overlaps=(a,b,gap)=>a.x<b.x+b.w+gap&&a.x+a.w>b.x-gap&&a.y<b.y+b.h+gap&&a.y+a.h>b.y-gap;
@@ -851,7 +912,7 @@ function placeEdgeLabels(labels,paths,cards,frame,measure){
   tips.push({x:x-9,y:y-9,w:18,h:18});
  }
  const occupied=[...cards,...tips],placed=[];
- for(const {points,color,value} of [...labels].sort((a,b)=>b.count-a.count)){
+ for(const {edge,points,color,value} of [...labels].sort((a,b)=>b.count-a.count)){
   const w=Math.ceil(measure(value))+14,h=20;
   if(w>frame.right-frame.left||h>frame.bottom-frame.top)continue;
   const candidates=segments.get(points).filter(run=>Math.max(run.w,run.h)>=20)
@@ -877,7 +938,7 @@ function placeEdgeLabels(labels,paths,cards,frame,measure){
         y:horizontal?to[1]-(direction<0?h:0):clamp(anchor-h*alignment,frame.top,frame.bottom-h),w,h};
        if(label.x<frame.left||label.y<frame.top||label.x+w>frame.right||label.y+h>frame.bottom)continue;
        if(occupied.some(item=>overlaps(label,item,5))||strokes.some(item=>overlaps(label,item,4)))continue;
-       placed.push({...label,from,to,color,value});occupied.push(label,stem);
+       placed.push({...label,edge,from,to,color,value});occupied.push(label,stem);
        break search;
       }
      }
@@ -892,7 +953,7 @@ function drawEdgeLabels(edges,textBounds,p){
   (box.summary||box.n.kind==='method'||(box.n.kind==='file'&&!box.n.methodCount)||detail(box.n)<.5));
  const frame={left:8,top:connectionView?56:8,right:width-8,bottom:height-66};
  ctx.save();ctx.font='600 11px system-ui';
- const placements=placeEdgeLabels(edges.labels,edges.paths,[...cards,...textBounds],frame,value=>ctx.measureText(value).width);
+ const placements=placeEdgeLabels(edges.labels,edges.routes.map(edge=>edge.route.points),[...cards,...textBounds],frame,value=>ctx.measureText(value).width);
  for(const {x,y,w,h,from,to,color,value} of placements){
   ctx.strokeStyle=color;ctx.lineWidth=1;
   ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...to);ctx.stroke();
@@ -900,6 +961,38 @@ function drawEdgeLabels(edges,textBounds,p){
   ctx.fillStyle=color;ctx.fillText(value,x+7,y+14);
  }
  ctx.restore();
+ return placements;
+}
+function showArrowTooltip(edge,p){
+ edgeTooltip.hidden=!edge;
+ canvas.classList.toggle('edge-hover',Boolean(edge));
+ if(!edge){tooltipKey=null;return;}
+ const type={call:'Call',import:'Import',reference:'Method reference'}[edge.kind];
+ const key=JSON.stringify([edge.a.n.id,edge.b.n.id,edge.kind,edge.count]);
+ if(key!==tooltipKey){
+  tooltipKey=key;
+  tooltipType.textContent=edge.count>1?type+' · '+edge.count.toLocaleString()+' links':type;
+  const endpoints=[edge.a.n,edge.b.n];
+  for(const [i,n] of endpoints.entries()){
+   const other=endpoints[1-i],path=n.path.split('/'),file=path.at(-1);
+   const sameName=n.path!==other.path&&file===other.path.split('/').at(-1);
+   const parts=n.kind==='method'&&!sameName?[file]:n.kind==='file'?path.slice(0,-1):path;
+   const context=parts.length>3&&parts.join('/').length>48?[parts[0],'…',...parts.slice(-2)].join('/'):parts.join('/');
+   const caption=[context===n.label?'':context,n.line?'L'+n.line:''].filter(Boolean).join(' · ');
+   tooltipEndpoints[i].replaceChildren(document.createTextNode(n.label));
+   if(caption)tooltipEndpoints[i].append(make('small',caption));
+  }
+ }
+ edgeTooltip.style.setProperty('--edge-color',edge.color);
+ const w=edgeTooltip.offsetWidth,h=edgeTooltip.offsetHeight,gap=14,inset=8;
+ const left=p.x+gap+w<=width-inset?p.x+gap:p.x-gap-w;
+ const top=p.y+gap+h<=height-inset?p.y+gap:p.y-gap-h;
+ edgeTooltip.style.left=clamp(left,inset,Math.max(inset,width-w-inset))+'px';
+ edgeTooltip.style.top=clamp(top,inset,Math.max(inset,height-h-inset))+'px';
+}
+function hideArrowTooltip(){
+ edgePointer=null;
+ if(!edgeTooltip.hidden)showArrowTooltip(null);
 }
 function breadcrumb(n){const chain=ancestors(n||root).filter((item,i,all)=>!item.alias||i===all.length-1);const nav=document.getElementById('breadcrumbs');nav.replaceChildren();for(const item of chain){const b=make('button',item===root?'Project':label(item));b.title=item.path;b.onclick=()=>{selected=item;fit(item);breadcrumb(item);};nav.append(b);}nav.scrollLeft=nav.scrollWidth;}
 function remember(){
@@ -939,14 +1032,16 @@ function draw(time){
  if(readingScope?.kind==='method')readingScope=nodes.get(readingScope.parent);
  // Connections cross box surfaces, while labels remain above every connection.
  for(const item of visible){drawBox(item,p);drawMethodSections(item,p);}
- const edgeLabels=drawEdges(p,coarse>=.5);
- nodeLabelBounds=edgeLabels.labels.length?[]:null;
+ const edgeMap=drawEdges(p,coarse>=.5);
+ drawnRoutes=edgeMap.routes;
+ nodeLabelBounds=edgeMap.labels.length?[]:null;
  for(const item of visible)if(connectionView||Boolean(item.summary)===(coarse>=.5)&&(inScope(item.n)||focus.ids.has(item.n.id)))drawLabels(item,p);
- if(nodeLabelBounds)drawEdgeLabels(edgeLabels,nodeLabelBounds,p);
+ drawnEdgeLabels=nodeLabelBounds?drawEdgeLabels(edgeMap,nodeLabelBounds,p):[];
  nodeLabelBounds=null;
+ if(edgePointer)showArrowTooltip(nearestArrow(drawnRoutes,drawnEdgeLabels,edgePointer),edgePointer);
  canvas.dataset.highlightedNodes=JSON.stringify([...focus.ids]);canvas.dataset.highlightedEdges=String(focus.edges);
  const offscreen=connectionView&&visible.some(box=>box.y<56||box.y+box.h>height-66||box.x<0||box.x+box.w>width);
- document.getElementById('hint').textContent=connectionView?(offscreen?'Drag to see more connections':''):coarse>.5?'Click a card to explore · Scroll to zoom':focus.ids.size?'Callers and calls highlighted · Click empty canvas to clear':'Scroll or pinch to zoom · Drag to pan';
+ document.getElementById('hint').textContent=connectionView?(offscreen?'Drag to see more connections':''):coarse>.5?'Hover over an arrow for details · Scroll to zoom':focus.ids.size?'Callers and calls highlighted · Click empty canvas to clear':'Scroll or pinch to zoom · Drag to pan';
  const selectedBox=visible.find(item=>item.n.id===selected?.id);canvas.dataset.selectedBounds=selectedBox?JSON.stringify({x:selectedBox.x,y:selectedBox.y,w:selectedBox.w,h:selectedBox.h}):'';
  canvas.dataset.zoom=camera.k.toFixed(6);canvas.dataset.cameraX=camera.x.toFixed(3);canvas.dataset.cameraY=camera.y.toFixed(3);canvas.dataset.visibleNodes=String(visible.length);canvas.dataset.ready='true';
  const current=hit(anchor.x,anchor.y);const detail=connectionView?'Connections':coarse>.5?'Project':visible.some(v=>v.n.kind==='method'&&v.alpha>.7)?'Methods':visible.some(v=>v.n.kind==='file'&&v.alpha>.7)?'Files':'Folders';
@@ -960,10 +1055,36 @@ function draw(time){
 }
 function hit(x,y){for(let i=visible.length-1;i>=0;i--){const r=visible[i];if(r.alpha>.45&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r.n;}return root;}
 function point(event){const r=canvas.getBoundingClientRect();return{x:event.clientX-r.left,y:event.clientY-r.top};}
-canvas.addEventListener('wheel',event=>{event.preventDefault();event.stopPropagation();const p=point(event),unit=event.deltaMode===1?16:event.deltaMode===2?height:1;const dx=event.deltaX*unit,dy=event.deltaY*unit;if(event.shiftKey||Math.abs(dx)>Math.abs(dy)*1.5){zoomPoint=null;target.x-=(event.shiftKey?dy:dx);requestDraw();return;}zoom(Math.exp(-clamp(dy,-180,180)*(event.ctrlKey?.009:.0025)),p.x,p.y);},{passive:false});
+canvas.addEventListener('wheel',event=>{event.preventDefault();event.stopPropagation();hideArrowTooltip();const p=point(event),unit=event.deltaMode===1?16:event.deltaMode===2?height:1;const dx=event.deltaX*unit,dy=event.deltaY*unit;if(event.shiftKey||Math.abs(dx)>Math.abs(dy)*1.5){zoomPoint=null;target.x-=(event.shiftKey?dy:dx);requestDraw();return;}zoom(Math.exp(-clamp(dy,-180,180)*(event.ctrlKey?.009:.0025)),p.x,p.y);},{passive:false});
 const pointers=new Map();let drag=null,pinch=null,suppressClick=false;
-canvas.addEventListener('pointerdown',event=>{if(event.button!==0)return;canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);const p=point(event);pointers.set(event.pointerId,p);camera={...target};drag={...p,startX:p.x,startY:p.y};suppressClick=false;canvas.classList.add('dragging');if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};suppressClick=true;}});
-canvas.addEventListener('pointermove',event=>{const p=point(event);if(!pointers.has(event.pointerId)){const n=hit(p.x,p.y);if(n!==hover){hover=n;requestDraw();}return;}pointers.set(event.pointerId,p);if(pointers.size===2){const [a,b]=[...pointers.values()],next={distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};if(pinch){target.x+=next.x-pinch.x;target.y+=next.y-pinch.y;zoom(next.distance/Math.max(1,pinch.distance),next.x,next.y);camera={...target};}pinch=next;suppressClick=true;return;}if(drag){const dx=p.x-drag.x,dy=p.y-drag.y;if(Math.hypot(p.x-drag.startX,p.y-drag.startY)>4){zoomPoint=null;suppressClick=true;}target.x+=dx;target.y+=dy;camera={...target};drag.x=p.x;drag.y=p.y;requestDraw();}});
+canvas.addEventListener('pointerdown',event=>{if(event.button!==0)return;hideArrowTooltip();canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);const p=point(event);pointers.set(event.pointerId,p);camera={...target};drag={...p,startX:p.x,startY:p.y};suppressClick=false;canvas.classList.add('dragging');if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};suppressClick=true;}});
+canvas.addEventListener('pointermove',event=>{
+ const p=point(event);
+ if(!pointers.has(event.pointerId)){
+  if(event.pointerType==='touch')return;
+  edgePointer=p;
+  const edge=nearestArrow(drawnRoutes,drawnEdgeLabels,p);
+  showArrowTooltip(edge,p);
+  const n=edge?null:hit(p.x,p.y);
+  if(n!==hover){hover=n;requestDraw();}
+  return;
+ }
+ pointers.set(event.pointerId,p);
+ if(pointers.size===2){
+  const [a,b]=[...pointers.values()];
+  const next={distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  if(pinch){
+   target.x+=next.x-pinch.x;target.y+=next.y-pinch.y;
+   zoom(next.distance/Math.max(1,pinch.distance),next.x,next.y);camera={...target};
+  }
+  pinch=next;suppressClick=true;return;
+ }
+ if(drag){
+  if(Math.hypot(p.x-drag.startX,p.y-drag.startY)>4){zoomPoint=null;suppressClick=true;}
+  target.x+=p.x-drag.x;target.y+=p.y-drag.y;
+  camera={...target};drag.x=p.x;drag.y=p.y;requestDraw();
+ }
+});
 function release(event){
  const wasDown=pointers.has(event.pointerId),p=point(event);pointers.delete(event.pointerId);pinch=null;
  if(pointers.size){const remaining=[...pointers.values()][0];drag={...remaining,startX:remaining.x,startY:remaining.y};suppressClick=true;}
@@ -979,11 +1100,11 @@ function release(event){
  if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release);
-window.addEventListener('blur',()=>{pointers.clear();drag=null;pinch=null;canvas.classList.remove('dragging');});
-canvas.addEventListener('pointerleave',()=>{hover=null;requestDraw();});
+window.addEventListener('blur',()=>{hideArrowTooltip();pointers.clear();drag=null;pinch=null;canvas.classList.remove('dragging');});
+canvas.addEventListener('pointerleave',()=>{hideArrowTooltip();hover=null;requestDraw();});
 canvas.addEventListener('dblclick',event=>{event.preventDefault();const p=point(event),n=hit(p.x,p.y);selected=n;fit(n);breadcrumb(n);});
 function closePanel(){panel.hidden=true;resize();requestDraw();}
-function clearSelection(){exitConnections();selected=null;closePanel();breadcrumb(root);status.textContent=defaultStatus;requestDraw();}
+function clearSelection(){hideArrowTooltip();exitConnections();selected=null;closePanel();breadcrumb(root);status.textContent=defaultStatus;requestDraw();}
 function panelHeader(title,type,show=true){panel.replaceChildren();delete panel.dataset.kind;panel.hidden=!show;resize();const heading=make('div',null,'heading');const inner=make('div');inner.append(make('h2',title),make('div',type,'type'));const close=make('button','Close');close.onclick=closePanel;heading.append(inner,close);panel.append(heading);}
 document.getElementById('details').onclick=()=>{if(!selected)return;if(panel.hidden)select(selected);else closePanel();};
 function row(n,caption){const b=make('button',label(n),'row'),detail=[n.subtitle,caption].filter(Boolean).join(' · ');if(detail)b.append(make('small',detail));b.onclick=()=>{select(n);fit(n);};return b;}
@@ -1044,7 +1165,7 @@ function resize(){
  const w=stage.clientWidth,h=stage.clientHeight;
  const nextAxis=innerWidth<=760,axisChanged=nextAxis!==verticalFiles;
  if(!w||!h||(initialized&&w===width&&h===height&&!axisChanged))return;
- zoomPoint=null;
+ hideArrowTooltip();zoomPoint=null;
  const dx=(w-width)/2,dy=(h-height)/2;
  const coarse=initialized&&!connectionView&&summaryOpacity(target.k)>.9;
  const anchor=selected?.kind==='method'?selected:expandedFile||selected||readingScope||root;

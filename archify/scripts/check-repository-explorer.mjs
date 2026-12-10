@@ -34,6 +34,37 @@ async function ready(){await evaluate(`new Promise((resolve,reject)=>{const star
 async function capture(name){const r=await browser.cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);const p=resolve(out,name+'.png');await writeFile(p,Buffer.from(r.data,'base64'));captures.push(p);}
 async function edgeCount(){return evaluate(`Number(document.getElementById('canvas').dataset.visibleEdges)`);}
 async function state(){return evaluate(`(()=>{const c=document.getElementById('canvas'),r=c.getBoundingClientRect();return{k:Number(c.dataset.zoom),x:Number(c.dataset.cameraX),y:Number(c.dataset.cameraY),left:r.x,top:r.y,width:r.width,height:r.height,level:c.dataset.level,pageX:scrollX,pageY:scrollY,selected:document.getElementById('inspector').dataset.node}})()`);}
+async function hoverArrow(types){
+ const colors=[...html.matchAll(/arrows:\[([^\]]+)\]/g)].flatMap(match=>[...match[1].matchAll(/#([a-f\d]{6})/gi)].map(color=>parseInt(color[1],16)));
+ // Find a real colored stroke on the canvas without depending on fixed camera coordinates.
+ const screen=await evaluate(`(()=>{
+  const c=document.getElementById('canvas'),tip=document.getElementById('edge-tooltip'),r=c.getBoundingClientRect();
+  const colors=new Set(${JSON.stringify(colors)}),data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  const sx=r.width/c.width,sy=r.height/c.height;
+  for(let y=12;y<c.height-12;y++){
+   for(let x=12;x<c.width-12;x++){
+    const i=(y*c.width+x)*4;
+    if(data[i+3]<100||!colors.has(data[i]*65536+data[i+1]*256+data[i+2]))continue;
+    const clientX=r.x+(x+.5)*sx,clientY=r.y+(y+.5)*sy;
+    if(document.elementFromPoint(clientX,clientY)!==c)continue;
+    c.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX,clientY}));
+    if(!tip.hidden&&${JSON.stringify(types)}.includes(tip.querySelector('strong').textContent.split(' · ')[0]))return {x:clientX,y:clientY};
+   }
+  }
+  return null;
+ })()`);
+ assert.ok(screen,'A visible arrow must reveal its connection type');
+ await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...screen},session);
+ const report=await evaluate(`(()=>{
+  const tip=document.getElementById('edge-tooltip'),box=tip.getBoundingClientRect(),stage=document.getElementById('stage').getBoundingClientRect();
+  return {type:tip.querySelector('strong').textContent.split(' · ')[0],
+   endpoints:[...tip.querySelectorAll('dd')].map(endpoint=>endpoint.firstChild?.textContent),
+   shown:!tip.hidden,inside:box.left>=stage.left&&box.top>=stage.top&&box.right<=stage.right&&box.bottom<=stage.bottom};
+ })()`);
+ assert.ok(report.shown&&report.inside);
+ assert.ok(report.endpoints.length===2&&report.endpoints.every(Boolean));
+ return report;
+}
 function fitsFileEntrance(box,space){
  return box&&box.x>=0&&box.y>=0&&box.x+box.w<=space.width+.1&&box.y<space.height-60;
 }
@@ -51,11 +82,18 @@ try{
  await capture('project');checks.push('single-fixed-canvas');
  if(linkedAreas.size>0&&linkedAreas.size<=8){
   assert.ok(await edgeCount()>0,'Overview must draw the links between visible project areas');
+  const betweenAreas=data.edges.filter(edge=>byId.get(edge.from).path.split('/')[0]!==byId.get(edge.to).path.split('/')[0]);
+  const imports=betweenAreas.filter(edge=>edge.kind==='import');
+  const report=await hoverArrow(imports.length?['Import']:['Call','Method reference']);
+  const importPairs=imports.map(edge=>[byId.get(edge.from).path.split('/')[0],byId.get(edge.to).path.split('/')[0]]);
+  if(imports.length)assert.ok(importPairs.some(([from,to])=>report.endpoints[0]===from&&report.endpoints[1]===to),'Import tooltip preserves endpoint direction');
+  await capture('arrow-hover-overview');
   await evaluate(`(()=>{const e=document.getElementById('edges');e.value='none';e.dispatchEvent(new Event('change'))})()`);await ready();
   assert.equal(await edgeCount(),0);
+  assert.equal(await evaluate(`document.getElementById('edge-tooltip').hidden`),true,'Hiding connections also clears hover details');
   await evaluate(`(()=>{const e=document.getElementById('edges');e.value='all';e.dispatchEvent(new Event('change'))})()`);await ready();
   assert.ok(await edgeCount()>0);
-  checks.push('overview-renders-directed-links-and-respects-filter');
+  checks.push('overview-renders-directed-links-and-respects-filter','hover-reveals-direction-and-type-and-clears-when-filtered');
  }
  const before=await state(),point={x:before.left+before.width*.61,y:before.top+before.height*.46};
  const world={x:(point.x-before.left-before.x)/before.k,y:(point.y-before.top-before.y)/before.k};
@@ -121,6 +159,12 @@ try{
  await search(method);
  await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
  assert.equal(await evaluate(`document.getElementById('inspector').hidden`),true);assert.ok(await evaluate(`JSON.parse(document.getElementById('canvas').dataset.highlightedNodes).length>1`));assert.ok(await edgeCount()>0);await capture('narrow-highlighted-connections');checks.push('narrow-fit-connections-uses-full-canvas');
+ const compactHover=await hoverArrow(['Call','Method reference']);
+ assert.ok(compactHover.endpoints.includes(method.label),'Focused hover names the selected method');
+ await capture('arrow-hover-narrow');
+ await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:4,y:6},session);
+ assert.equal(await evaluate(`document.getElementById('edge-tooltip').hidden`),true);
+ checks.push('arrow-hover-stays-in-narrow-map-and-clears-on-leave');
  await evaluate(`document.getElementById('fit').click()`);await ready();const narrow=await state();
  for(const delta of [-120,-120,120,120])await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:narrow.left+narrow.width/2,y:narrow.top+narrow.height/2,deltaX:0,deltaY:delta},session);
  await ready();assert.equal((await state()).pageY,0);checks.push('no-page-scroll-during-zoom');

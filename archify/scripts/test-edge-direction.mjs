@@ -50,7 +50,7 @@ const nodes=new Map([root,...['a','b'].flatMap(id=>[
   {id:id+'f',kind:'file',parent:id,path:id+'/file'},
   {id:id+'m',kind:'method',parent:id+'f',path:id+'/file'}
 ])].map(node=>[node.id,node]));
-const scope={nodes,root,edgeMode:'all',selected:null,connectionView:null,data:{edges:[
+const scope={clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),nodes,root,edgeMode:'all',selected:null,connectionView:null,data:{edges:[
   {from:'am',to:'bm',kind:'call'},
   {from:'am',to:'bm',kind:'call'},
   {from:'af',to:'bf',kind:'import'},
@@ -74,6 +74,23 @@ for(const suffix of ['','f','m']){
  const reversed=scope.connectionColors([...outgoing].reverse(),palettes.dark.arrows);
  assert.equal(new Set(original.values()).size,outgoing.length);
  for(const edge of outgoing)assert.equal(original.get(edge),reversed.get(edge));
+}
+
+// Rounded, unlabeled arrows are picked by distance, with painted arrowheads taking priority.
+{
+ const route=points=>{
+  const edge={route:{points,breadth:60}};
+  edge.route.geometry=scope.arrowGeometry(edge.route);
+  return edge;
+ };
+ const first=route([[0,40],[40,40],[40,65],[90,65]]);
+ const second=route([[0,45],[90,45]]);
+ assert.equal(scope.nearestArrow([first,second],[],{x:20,y:41}),first);
+ assert.equal(scope.nearestArrow([first,second],[],{x:20,y:44}),second);
+ assert.equal(scope.nearestArrow([first,second],[],{x:90,y:65}),first);
+ assert.equal(scope.nearestArrow([first],[],{x:39,y:41}),first);
+ assert.equal(scope.nearestArrow([first,second],[],{x:55,y:18}),null);
+ assert.equal(scope.nearestArrow([first,second],[{x:6,y:8,w:60,h:16,edge:first}],{x:17,y:16}),first);
 }
 
 // Busy overview routes still get separate lanes across shared gutters.
@@ -117,4 +134,4 @@ for(const suffix of ['','f','m']){
  assert.equal(crossing.sharedLength([20,20],[90,20]),40,'A shared parallel stretch is detected');
 }
 
-console.log(JSON.stringify({ok:true,scenarios:21,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings','distinct-stable-arrow-colors']}));
+console.log(JSON.stringify({ok:true,scenarios:22,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings','distinct-stable-arrow-colors','hit-testing-unlabeled-rounded-arrows']}));
