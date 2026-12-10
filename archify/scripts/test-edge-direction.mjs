@@ -6,6 +6,8 @@ const html=readFileSync(new URL('../assets/repository-explorer.html',import.meta
 const source=html.slice(html.indexOf('function routeReservations('),html.indexOf('function drawEdgeLabels('));
 const palettes=vm.runInNewContext(html.slice(html.indexOf('const palettes='),html.indexOf('const roleColors='))+'\npalettes');
 const colors=palettes.dark;
+const sceneState=()=>({palettes,camera:{x:0,y:0,k:1},stretchY:1,readingScope:null,
+  edgeScene:null,previousEdgeScene:null,edgeSceneChangedAt:0,reduced:{matches:false}});
 function render(height,kind,vertical=false){
   const root={id:'root'};
   const nodes=new Map(['a','b','c'].map(id=>[id,{id,kind,parent:root.id,path:id}]));
@@ -17,8 +19,8 @@ function render(height,kind,vertical=false){
     stroke(){strokes.push(path);lineColors.push(this.strokeStyle);patterns.push(Array.from(dash));},
     fill(){heads.push(path);headColors.push(this.fillStyle);}};
   const edges=[{from:'a',to:'b',kind:'call'},{from:'b',to:'a',kind:'call'},{from:'b',to:'c',kind:'reference'}];
-  const scope={ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),nodes,visible,root,data:{edges},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,verticalFiles:false,focus:{ids:new Set(vertical?['b']:[])},canvas:{dataset:{}},inScope:()=>true};
-  vm.runInNewContext(source,scope);scope.drawEdges(colors,false);
+  const scope={...sceneState(),ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),nodes,visible,root,data:{edges},edgeMode:'all',selected:vertical?nodes.get('b'):null,connectionView:vertical?{vertical:true}:null,verticalFiles:false,focus:{ids:new Set(vertical?['b']:[])},canvas:{dataset:{}},inScope:()=>true};
+  vm.runInNewContext(source,scope);scope.drawEdges(colors,false,false,0);
   assert.equal(heads.length,edges.length,'Each connection ends in exactly one arrowhead');
   assert.equal(new Set(lineColors).size,edges.length,'Arrows meeting the same card have separate colors');
   assert.deepEqual(headColors,lineColors,'Arrowheads match their own route colors');
@@ -111,7 +113,7 @@ for(const suffix of ['','f','m']){
   for(const [id,x] of [[from,0],[to,160]])boxes.push({n:{id,path:id,kind:'folder',parent:root.id},x,y,w:120,h:50,alpha:1,summary:true});
   relations.push({from,to,kind:'call'});
  }
- const layout={
+ const layout={...sceneState(),
   ctx:{save(){},restore(){},setLineDash(pattern){assert.equal(pattern.length,0,'Imports also use continuous strokes');}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
   nodes:new Map([root,...boxes.map(b=>b.n)].map(n=>[n.id,n])),visible:boxes,root,data:{edges:relations},
   edgeMode:'all',selected:null,connectionView:null,verticalFiles:true,focus:{ids:new Set()},canvas:{dataset:{}},inScope:()=>true
@@ -119,19 +121,43 @@ for(const suffix of ['','f','m']){
  vm.runInNewContext(source,layout);
  const drawn=[];
  layout.paintArrow=route=>drawn.push(route);
- layout.drawEdges(colors,true);
+ layout.drawEdges(colors,true,false,0);
  assert.equal(drawn.length,relations.length);
  const reserved=layout.routeReservations();
  for(const route of drawn){
   for(let i=1;i<route.points.length;i++){
    assert.ok(reserved.sharedLength(route.points[i-1],route.points[i])<.001,'Distinct arrows must use separate lanes through the same gutter');
   }
-  reserved.reserve(route);
+  reserved.reserve({...route,endpoints:[]});
  }
  const crossing=layout.routeReservations();
  crossing.reserve({points:[[0,20],[60,20]],endpoints:[]});
  assert.equal(crossing.sharedLength([30,0],[30,50]),0,'A perpendicular crossing is allowed');
  assert.equal(crossing.sharedLength([20,20],[90,20]),40,'A shared parallel stretch is detected');
+
+ const [start,obstacle,end]=[0,200,400].map(x=>({x,y:0,w:120,h:70}));
+ const occupied=layout.routeReservations();
+ for(const y of [-22,-17,-12,82,87,92])occupied.reserve({points:[[120,y],[400,y]],endpoints:[]});
+ const clear=layout.routeBetween(start,end,[start,obstacle,end],{out:.5,in:.5,straight:true},false,occupied);
+ assert.ok(clear.points.some(([,y])=>y<0||y>70),'A route can use a wider gutter to avoid a crowded card');
+
+ // A newly visible box must not shift or recolor routes during the same zoom gesture.
+ const initial=layout.drawEdges(colors,true,false,16).routes;
+ const scale=1.35,dx=41,dy=-18;
+ layout.camera={x:dx,y:dy,k:scale};
+ layout.visible=boxes.slice(0,3).map(box=>({...box,x:box.x*scale+dx,y:box.y*scale+dy,w:box.w*scale,h:box.h*scale}));
+ const moving=layout.drawEdges(colors,true,true,33);
+ for(const edge of moving.routes){
+  const before=initial.find(item=>item.key===edge.key);
+  assert.equal(edge.color,before.color);
+  assert.deepEqual(Array.from(edge.route.points,point=>[...point]),Array.from(before.route.points,([x,y])=>[x*scale+dx,y*scale+dy]));
+ }
+ const settled=layout.drawEdges(colors,true,false,50);
+ assert.equal(settled.changing,true);
+ const after=layout.drawEdges(colors,true,false,250);
+ assert.equal(after.changing,false);
+ assert.equal(after.routes.length,moving.routes.length);
+ for(const edge of after.routes)assert.equal(edge.color,initial.find(item=>item.key===edge.key).color);
 }
 
-console.log(JSON.stringify({ok:true,scenarios:22,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings','distinct-stable-arrow-colors','hit-testing-unlabeled-rounded-arrows']}));
+console.log(JSON.stringify({ok:true,scenarios:24,checks:['one-destination-head','horizontal-and-vertical-directions','separate-incoming-outgoing-ports','reciprocal-links','small-box-head-bounds','typed-link-projection-at-each-scale','dense-gutter-separation-with-crossings','wide-gutters-route-around-cards','distinct-stable-arrow-colors','hit-testing-unlabeled-rounded-arrows','routes-and-colors-stay-fixed-during-zoom']}));

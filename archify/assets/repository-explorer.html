@@ -150,6 +150,8 @@ let connectionView=null, overviewCards=[], readingScope=null;
 let verticalFiles=innerWidth<=760, mapMaxZoom=5;
 let expandedFile=null, stretchY=1;
 let drawnRoutes=[], drawnEdgeLabels=[], edgePointer=null, tooltipKey=null;
+let edgeScene=null, previousEdgeScene=null, edgeSceneChangedAt=0;
+const layoutVersion='calls-v8';
 const edgeTooltip=document.getElementById('edge-tooltip');
 const tooltipType=edgeTooltip.querySelector('strong'),tooltipEndpoints=edgeTooltip.querySelectorAll('dd');
 let theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
@@ -243,20 +245,20 @@ function layout(n){
   Number(Boolean(b.methodCount))-Number(Boolean(a.methodCount))||a.label.localeCompare(b.label));
  // Child boxes get predictable space at their parent's scale. Only their contents scale with size.
  const columns=Math.max(1,Math.min(n===root?4:2,ordered.length));
- const gap=108, padding=88, cellW=540;
+ const columnGap=212,rowGap=172,padding=108,cellW=540;
  n.header=168;
- let y=n.header+gap/2;
+ let y=n.header+rowGap/2;
  for(let i=0;i<ordered.length;i+=columns){
   const row=ordered.slice(i,i+columns);
   const rowH=row.some(child=>child.kind==='folder')?500:row.some(child=>child.methodCount)?420:248;
   for(const [column,child] of row.entries()){
-   child.x=padding+column*(cellW+gap);child.y=y;
+   child.x=padding+column*(cellW+columnGap);child.y=y;
    child.slot={w:cellW,h:rowH};
   }
-  y+=rowH+gap;
+  y+=rowH+rowGap;
  }
- n.w=2*padding+columns*cellW+(columns-1)*gap;
- n.h=y+padding-(ordered.length?gap:0);
+ n.w=2*padding+columns*cellW+(columns-1)*columnGap;
+ n.h=y+padding-(ordered.length?rowGap:0);
  n.childWidth=ordered.length?cellW:0;
  if(branch!==n){let inner=n.children[0];while(inner!==branch){inner.alias=n;inner=inner.children[0];}branch.alias=n;}
 }
@@ -408,7 +410,7 @@ function wrapConnectionLabel(value,maxWidth){
 }
 function layoutConnections(center,callers,callees,width,height,measure){
  const vertical=width<750, outer=width<500?22:32;
- const gap=vertical?30:62;
+ const gap=vertical?46:82;
  const columns=vertical?(width>=440?2:1):3;
  const cardW=Math.min(278,Math.max(124,(width-2*outer-(columns-1)*gap)/columns));
  const cards=[];
@@ -416,7 +418,7 @@ function layoutConnections(center,callers,callees,width,height,measure){
  function addGroup(group,column){
   if(!group.length)return;
   const cols=vertical&&group.length>1?columns:1;
-  const rowGap=vertical?30:20;
+  const rowGap=vertical?42:30;
   let y=vertical?cursor:0;
   for(let offset=0;offset<group.length;offset+=cols){
    const row=group.slice(offset,offset+cols).map(n=>{
@@ -428,7 +430,7 @@ function layoutConnections(center,callers,callees,width,height,measure){
    row.forEach((item,i)=>cards.push({...item,x:x+i*(cardW+gap),y}));
    y+=Math.max(...row.map(item=>item.h))+rowGap;
   }
-  if(vertical)cursor=y-rowGap+62;
+  if(vertical)cursor=y-rowGap+78;
  }
  addGroup(callers,0);addGroup([center],1);addGroup(callees,2);
  if(!vertical){
@@ -675,7 +677,7 @@ function routeBetween(a,b,boxes,ports,preferVertical,reserved=routeReservations(
   else {
    const center=(start+end)/2,clearance=Math.min(4,gap*.25);
    const tracks=new Set([favored,center,start+clearance*direction,end-clearance*direction]);
-   for(let offset=reserved.laneGap;offset<gap*.5&&offset<=30;offset+=reserved.laneGap){
+  for(let offset=reserved.laneGap;offset<gap*.5&&offset<=45;offset+=reserved.laneGap){
     tracks.add(favored-offset);tracks.add(favored+offset);
     tracks.add(center-offset);tracks.add(center+offset);
    }
@@ -685,13 +687,15 @@ function routeBetween(a,b,boxes,ports,preferVertical,reserved=routeReservations(
    }
   }
   const detours=new Set();
-  for(const padding of [12,12+reserved.laneGap,12+2*reserved.laneGap]){
+  for(let i=0;i<6;i++){
+   const padding=12+i*reserved.laneGap;
    for(const lane of [ay-padding,by-padding,ay+ah+padding,by+bh+padding])detours.add(lane);
   }
   const leads=[lead];
-  for(const offset of [-2,-1,1,2]){
-   const distance=lead+offset*reserved.laneGap;
-   if(distance>=Math.min(4,lead)&&distance<gap*.47)leads.push(distance);
+  for(let step=1;step<=5;step++){
+   for(const distance of [lead-step*reserved.laneGap,lead+step*reserved.laneGap]){
+    if(distance>=Math.min(4,lead)&&distance<gap*.47)leads.push(distance);
+   }
   }
   function clearestTurn(edge,sign,cross,lane){
    let bestLead=lead,shared=Infinity;
@@ -713,22 +717,28 @@ function routeBetween(a,b,boxes,ports,preferVertical,reserved=routeReservations(
   }
   for(const points of candidates){
    const screen=points.map(p=>point(...p));
-   let score=vertical===preferVertical?0:18,overlap=0;
+   let score=vertical===preferVertical?0:18,overlap=0,intrusion=0,conflict=0;
    for(let i=1;i<screen.length;i++){
     const [x,y]=screen[i-1],[u,v]=screen[i];
     if(x===u&&y===v)continue;
     overlap+=reserved.sharedLength(screen[i-1],screen[i]);
     score+=Math.abs(u-x)+Math.abs(v-y)+5;
-    if(best&&(overlap>best.overlap||overlap===best.overlap&&score>best.score))break;
+    // Running over an unrelated card makes a route look as though it connects there.
+    const verticalRun=x===u;
+    const along=verticalRun?y:x,end=verticalRun?v:u,cross=verticalRun?x:y;
+    const low=Math.min(along,end),high=Math.max(along,end);
     for(const box of obstacles){
-     const cross=x===u
-      ?x>box.x-3&&x<box.x+box.w+3&&Math.max(y,v)>box.y-3&&Math.min(y,v)<box.y+box.h+3
-      :y>box.y-3&&y<box.y+box.h+3&&Math.max(x,u)>box.x-3&&Math.min(x,u)<box.x+box.w+3;
-     if(cross)score+=300;
+     const near=verticalRun?box.x:box.y,breadth=verticalRun?box.w:box.h;
+     if(cross<=near-4||cross>=near+breadth+4)continue;
+     const start=verticalRun?box.y:box.x,length=verticalRun?box.h:box.w;
+     intrusion+=Math.max(0,Math.min(high,start+length+4)-Math.max(low,start-4));
     }
+    // A short brush past a card can be clearer than riding another arrow for a long run.
+    conflict=2.5*intrusion+overlap;
+    if(best&&(conflict>best.conflict||conflict===best.conflict&&score>=best.score))break;
    }
-   if(!best||overlap<best.overlap||overlap===best.overlap&&score<best.score)
-    best={points:screen,score,overlap,breadth:bh,endpoints:[[a,outSide,tail],[b,inSide,tip]]};
+   if(!best||conflict<best.conflict||conflict===best.conflict&&score<best.score)
+    best={points:screen,score,conflict,breadth:bh,vertical,endpoints:[[a,outSide,tail],[b,inSide,tip]]};
   }
  }
  return best;
@@ -828,32 +838,34 @@ function collectConnections(boxes){
  }
  return [...groups.values()];
 }
-function connectionColors(edges,palette){
+const edgeKey=edge=>JSON.stringify([edge.a.n.id,edge.b.n.id,edge.kind,Boolean(edge.focused)]);
+const boxKey=box=>JSON.stringify([box.n.id,Boolean(box.summary)]);
+function connectionColors(edges,palette,previous=new Map()){
  const usage=new Map(),total=palette.map(()=>0),colors=new Map();
- // Stable connection order keeps colors steady while the camera moves.
- const ordered=edges.map(edge=>({edge,key:JSON.stringify([edge.a.n.id,edge.b.n.id,edge.kind])}));
- ordered.sort((a,b)=>a.key.localeCompare(b.key));
+ const ordered=edges.map(edge=>({edge,key:edgeKey(edge)}));
+ ordered.sort((a,b)=>Number(previous.has(b.key))-Number(previous.has(a.key))||a.key.localeCompare(b.key));
  function usedAt(node){
   if(!usage.has(node.id))usage.set(node.id,palette.map(()=>0));
   return usage.get(node.id);
  }
- for(const {edge} of ordered){
+ for(const {edge,key} of ordered){
   const source=usedAt(edge.a.n),destination=usedAt(edge.b.n);
   // Prefer a color absent from both endpoints before repeating it elsewhere.
-  let index=0,best=Infinity;
-  for(let i=0;i<palette.length;i++){
-   const cost=(source[i]+destination[i])*(edges.length+1)+total[i];
-   if(cost<best){index=i;best=cost;}
+  let index=previous.get(key);
+  if(index===undefined){
+   let best=Infinity;
+   for(let i=0;i<palette.length;i++){
+    const cost=(source[i]+destination[i])*(edges.length+1)+total[i];
+    if(cost<best){index=i;best=cost;}
+   }
   }
   source[index]++;destination[index]++;total[index]++;
   colors.set(edge,palette[index]);
  }
  return colors;
 }
-function drawEdges(p,overview){
- const labels=[],routes=[];
- if(edgeMode==='none'){canvas.dataset.visibleEdges='0';return {labels,routes};}
- const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.27);
+function layoutEdges(boxes,previousColors){
+ const routes=[];
  const groups=collectConnections(boxes);
  const departures=new Map(),arrivals=new Map(),reserved=routeReservations();
  function register(ports,box,edge){if(!ports.has(box))ports.set(box,[]);ports.get(box).push(edge);}
@@ -862,10 +874,9 @@ function drawEdges(p,overview){
   const list=ports.get(box);
   return .34+.56*(list.indexOf(edge)+.5)/list.length;
  };
- // Reserve the clearest lanes for highlighted links before routing the background.
+ // Reserve lanes for highlighted links first. Camera position does not set route priority.
  const preferVertical=connectionView?connectionView.vertical:verticalFiles;
- const foreground=edge=>inScope(edge.a.n)||inScope(edge.b.n);
- for(const edge of groups.sort((a,b)=>Number(b.focused)-Number(a.focused)||Number(foreground(b))-Number(foreground(a)))){
+ for(const edge of groups.sort((a,b)=>Number(b.focused)-Number(a.focused))){
   const {a,b}=edge;
   const reverse=departures.get(b)?.some(other=>other.b===a);
   const ports={out:position(departures,a,edge),in:position(arrivals,b,edge),
@@ -873,28 +884,85 @@ function drawEdges(p,overview){
   const route=routeBetween(a,b,boxes,ports,preferVertical,reserved);
   if(!route)continue;
   reserved.reserve(route);
-  route.geometry=arrowGeometry(route);
   routes.push({...edge,route});
  }
- const colors=connectionColors(routes,p.arrows);
- for(const edge of routes.sort((a,b)=>Number(a.focused)-Number(b.focused)||Number(foreground(a))-Number(foreground(b)))){
-  const {a,b,count,kind,focused,route}=edge;
+ const slots=palettes.dark.arrows.map((_,i)=>i);
+ const colors=connectionColors(routes,slots,previousColors);
+ const ambient=clamp(.88-Math.max(0,groups.length-12)*.012,.4,.88);
+ for(const edge of routes){
+  const {a,b,count,kind,focused}=edge;
   const local=a.n.kind==='method'&&b.n.kind==='method'&&a.n.parent===b.n.parent;
   const inView=inScope(a.n)||inScope(b.n);
-  const color=colors.get(edge);
-  edge.color=color;
-  ctx.save();
-  ctx.globalAlpha=Math.min(a.alpha,b.alpha)*(focus.ids.size?(focused?1:.09):!inView?.25:groups.length>60?.58:.92);
-  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=focused?2.3:local?1.5:1.6;
-  paintArrow(route);
-  ctx.restore();
+  edge.key=edgeKey(edge);
+  edge.from=boxKey(a);edge.to=boxKey(b);edge.colorIndex=colors.get(edge);
+  edge.opacity=focus.ids.size?(focused?1:.09):inView?ambient:.22;
+  edge.lineWidth=focused?2.3:local?1.5:1.6;
   if((focused&&count>1)||(!focus.ids.size&&inView&&groups.length<=12&&!local)){
    const verb={call:'Calls',import:'Imports',reference:'References'}[kind];
-   labels.push({edge,points:route.points,color,count,value:count>1?verb+' '+count:verb});
+   edge.caption=count>1?verb+' '+count:verb;
   }
  }
+ return routes.sort((a,b)=>Number(a.focused)-Number(b.focused));
+}
+function projectRoutes(scene,view,boxes,p,weight){
+ const sx=view.k/scene.view.k,sy=sx*view.aspect/scene.view.aspect;
+ const routes=[];
+ for(const edge of scene.routes){
+  const a=boxes.get(edge.from),b=boxes.get(edge.to);
+  if(!a||!b)continue;
+  const opacity=edge.opacity*clamp((Math.min(a.alpha,b.alpha)-.2)/.48,0,1)*weight;
+  if(opacity<.015)continue;
+  const points=edge.route.points.map(([x,y])=>[view.x+(x-scene.view.x)*sx,view.y+(y-scene.view.y)*sy]);
+  const route={points,breadth:edge.route.breadth*(edge.route.vertical?sx:sy)};
+  route.geometry=arrowGeometry(route);
+  routes.push({...edge,a,b,route,opacity,color:p.arrows[edge.colorIndex]});
+ }
+ return routes;
+}
+function drawEdges(p,overview,moving,time){
+ if(edgeMode==='none'){
+  edgeScene=previousEdgeScene=null;
+  canvas.dataset.visibleEdges='0';
+  return {labels:[],routes:[],changing:false};
+ }
+ const view={...camera,aspect:stretchY};
+ const onScreen=new Map(visible.map(box=>[boxKey(box),box]));
+ const context=JSON.stringify([selected?.id,edgeMode,Boolean(connectionView)]);
+ const reset=edgeScene?.context!==context;
+ if(reset||!moving){
+  const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.53);
+  const signature=JSON.stringify([readingScope?.id,...boxes.map(boxKey)]);
+  const scale=edgeScene?view.k/edgeScene.view.k:1;
+  if(reset||signature!==edgeScene.signature||scale<.8||scale>1.25||view.aspect!==edgeScene.view.aspect){
+   const colors=new Map(edgeScene?.routes.map(edge=>[edge.key,edge.colorIndex]));
+   previousEdgeScene=reset||reduced.matches?null:edgeScene;
+   edgeScene={context,view,signature,routes:layoutEdges(boxes,colors)};
+   edgeSceneChangedAt=time;
+  }
+ }
+ // Carry paths with their boxes during gestures, then blend to the settled routing once.
+ const mix=previousEdgeScene&&!reduced.matches?clamp((time-edgeSceneChangedAt)/180,0,1):1;
+ if(mix===1)previousEdgeScene=null;
+ const routes=projectRoutes(edgeScene,view,onScreen,p,mix);
+ const older=previousEdgeScene?projectRoutes(previousEdgeScene,view,onScreen,p,1-mix):[];
+ const current=new Map(older.length?routes.map(edge=>[edge.key,edge]):[]);
+ const display=[];
+ for(const edge of older){
+  const replacement=current.get(edge.key),points=replacement?.route.points;
+  if(points?.length===edge.route.points.length&&points.every(([x,y],i)=>
+   Math.abs(x-edge.route.points[i][0])<.25&&Math.abs(y-edge.route.points[i][1])<.25))replacement.opacity+=edge.opacity;
+  else display.push(edge);
+ }
+ display.push(...routes);
+ const labels=[];
+ for(const edge of display){
+  const {color,opacity,lineWidth,route}=edge;
+  ctx.save();ctx.globalAlpha=opacity;ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=lineWidth;
+  paintArrow(route);ctx.restore();
+  if(edge.caption&&!moving&&!previousEdgeScene)labels.push({edge,points:route.points,color,count:edge.count,value:edge.caption});
+ }
  canvas.dataset.visibleEdges=String(routes.length);
- return {labels,routes};
+ return {labels,routes:display,changing:Boolean(previousEdgeScene)};
 }
 function placeEdgeLabels(labels,paths,cards,frame,measure){
  const overlaps=(a,b,gap)=>a.x<b.x+b.w+gap&&a.x+a.w>b.x-gap&&a.y<b.y+b.h+gap&&a.y+a.h>b.y-gap;
@@ -998,7 +1066,7 @@ function breadcrumb(n){const chain=ancestors(n||root).filter((item,i,all)=>!item
 function remember(){
  clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{
-  const params=new URLSearchParams({layout:'calls-v7',axis:verticalFiles?'vertical':'horizontal',
+  const params=new URLSearchParams({layout:layoutVersion,axis:verticalFiles?'vertical':'horizontal',
    x:camera.x.toFixed(2),y:camera.y.toFixed(2),z:camera.k.toFixed(7)});
   if(selected)params.set('node',selected.id);
   if(expandedFile)params.set('file',expandedFile.id);
@@ -1032,13 +1100,15 @@ function draw(time){
  if(readingScope?.kind==='method')readingScope=nodes.get(readingScope.parent);
  // Connections cross box surfaces, while labels remain above every connection.
  for(const item of visible){drawBox(item,p);drawMethodSections(item,p);}
- const edgeMap=drawEdges(p,coarse>=.5);
+ const gesturing=moving||Boolean(drag);
+ const edgeMap=drawEdges(p,coarse>=.5,gesturing,time);
+ canvas.dataset.motion=gesturing||edgeMap.changing?'moving':'still';
  drawnRoutes=edgeMap.routes;
  nodeLabelBounds=edgeMap.labels.length?[]:null;
  for(const item of visible)if(connectionView||Boolean(item.summary)===(coarse>=.5)&&(inScope(item.n)||focus.ids.has(item.n.id)))drawLabels(item,p);
  drawnEdgeLabels=nodeLabelBounds?drawEdgeLabels(edgeMap,nodeLabelBounds,p):[];
  nodeLabelBounds=null;
- if(edgePointer)showArrowTooltip(nearestArrow(drawnRoutes,drawnEdgeLabels,edgePointer),edgePointer);
+ if(edgePointer)showArrowTooltip(gesturing||edgeMap.changing?null:nearestArrow(drawnRoutes,drawnEdgeLabels,edgePointer),edgePointer);
  canvas.dataset.highlightedNodes=JSON.stringify([...focus.ids]);canvas.dataset.highlightedEdges=String(focus.edges);
  const offscreen=connectionView&&visible.some(box=>box.y<56||box.y+box.h>height-66||box.x<0||box.x+box.w>width);
  document.getElementById('hint').textContent=connectionView?(offscreen?'Drag to see more connections':''):coarse>.5?'Hover over an arrow for details · Scroll to zoom':focus.ids.size?'Callers and calls highlighted · Click empty canvas to clear':'Scroll or pinch to zoom · Drag to pan';
@@ -1051,7 +1121,7 @@ function draw(time){
  details.setAttribute('aria-expanded',String(!panel.hidden));
  details.textContent=panel.hidden?'Details':'Hide details';
  if(!selected)breadcrumb(coarse>=.5?root:current.kind==='method'?nodes.get(current.parent):current);
- if(moving)requestDraw();else{lastTime=0;remember();}
+ if(moving||edgeMap.changing)requestDraw();else if(!gesturing){lastTime=0;remember();}
 }
 function hit(x,y){for(let i=visible.length-1;i>=0;i--){const r=visible[i];if(r.alpha>.45&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r.n;}return root;}
 function point(event){const r=canvas.getBoundingClientRect();return{x:event.clientX-r.left,y:event.clientY-r.top};}
@@ -1063,7 +1133,7 @@ canvas.addEventListener('pointermove',event=>{
  if(!pointers.has(event.pointerId)){
   if(event.pointerType==='touch')return;
   edgePointer=p;
-  const edge=nearestArrow(drawnRoutes,drawnEdgeLabels,p);
+  const edge=canvas.dataset.motion==='moving'?null:nearestArrow(drawnRoutes,drawnEdgeLabels,p);
   showArrowTooltip(edge,p);
   const n=edge?null:hit(p.x,p.y);
   if(n!==hover){hover=n;requestDraw();}
@@ -1098,9 +1168,10 @@ function release(event){
   }
  }
  if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+ if(wasDown)requestDraw();
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release);
-window.addEventListener('blur',()=>{hideArrowTooltip();pointers.clear();drag=null;pinch=null;canvas.classList.remove('dragging');});
+window.addEventListener('blur',()=>{hideArrowTooltip();pointers.clear();drag=null;pinch=null;canvas.classList.remove('dragging');requestDraw();});
 canvas.addEventListener('pointerleave',()=>{hideArrowTooltip();hover=null;requestDraw();});
 canvas.addEventListener('dblclick',event=>{event.preventDefault();const p=point(event),n=hit(p.x,p.y);selected=n;fit(n);breadcrumb(n);});
 function closePanel(){panel.hidden=true;resize();requestDraw();}
@@ -1166,6 +1237,7 @@ function resize(){
  const nextAxis=innerWidth<=760,axisChanged=nextAxis!==verticalFiles;
  if(!w||!h||(initialized&&w===width&&h===height&&!axisChanged))return;
  hideArrowTooltip();zoomPoint=null;
+ edgeScene=previousEdgeScene=null;
  const dx=(w-width)/2,dy=(h-height)/2;
  const coarse=initialized&&!connectionView&&summaryOpacity(target.k)>.9;
  const anchor=selected?.kind==='method'?selected:expandedFile||selected||readingScope||root;
@@ -1177,7 +1249,7 @@ function resize(){
   initialized=true;fit(root,true);
   const p=new URLSearchParams(location.hash.slice(1));
   const k=Number(p.get('z')),x=Number(p.get('x')),y=Number(p.get('y'));
-  const current=p.get('layout')==='calls-v7'&&p.get('axis')===(verticalFiles?'vertical':'horizontal');
+  const current=p.get('layout')===layoutVersion&&p.get('axis')===(verticalFiles?'vertical':'horizontal');
   const node=nodes.get(p.get('node'));
   if(node)selected=node;
   if(p.get('view')==='connections'&&node?.kind==='method'){fit(node,true);showConnections();}

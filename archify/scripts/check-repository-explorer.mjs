@@ -30,7 +30,7 @@ const linkedFolder=linkedSiblingFiles?byId.get(linkedSiblingFiles[0].parent):nul
 const browser=new ChromeVisualBrowser(findChrome()),session=await browser.sessionPromise,checks=[],captures=[],errors=[];
 browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
 async function evaluate(expression){const r=await browser.cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},session);if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
-async function ready(){await evaluate(`new Promise((resolve,reject)=>{const start=Date.now();let previous='',stable=0;function check(){const c=document.getElementById('canvas');const state=c?.dataset.zoom+':'+c?.dataset.cameraX+':'+c?.dataset.cameraY;if(c?.dataset.ready==='true'&&state===previous)stable++;else stable=0;previous=state;if(stable>5)return resolve();if(Date.now()-start>12000)return reject(new Error('Canvas did not settle'));requestAnimationFrame(check)}check()})`);}
+async function ready(){await evaluate(`new Promise((resolve,reject)=>{const start=Date.now();let previous='',stable=0;function check(){const c=document.getElementById('canvas');const state=c?.dataset.zoom+':'+c?.dataset.cameraX+':'+c?.dataset.cameraY;if(c?.dataset.ready==='true'&&c.dataset.motion!=='moving'&&state===previous)stable++;else stable=0;previous=state;if(stable>5)return resolve();if(Date.now()-start>12000)return reject(new Error('Canvas did not settle'));requestAnimationFrame(check)}check()})`);}
 async function capture(name){const r=await browser.cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);const p=resolve(out,name+'.png');await writeFile(p,Buffer.from(r.data,'base64'));captures.push(p);}
 async function edgeCount(){return evaluate(`Number(document.getElementById('canvas').dataset.visibleEdges)`);}
 async function state(){return evaluate(`(()=>{const c=document.getElementById('canvas'),r=c.getBoundingClientRect();return{k:Number(c.dataset.zoom),x:Number(c.dataset.cameraX),y:Number(c.dataset.cameraY),left:r.x,top:r.y,width:r.width,height:r.height,level:c.dataset.level,pageX:scrollX,pageY:scrollY,selected:document.getElementById('inspector').dataset.node}})()`);}
@@ -180,7 +180,7 @@ try{
  await evaluate(`document.getElementById('theme').click();document.getElementById('fit').click()`);await ready();await capture('alternate-theme');
  const legacyNode=file.id;
  await browser.cdp.send('Page.navigate',{url:'about:blank'},session);
- await browser.cdp.send('Page.navigate',{url:pathToFileURL(artifact).href+'#x=-900000&y=-900000&z=4&node='+encodeURIComponent(legacyNode)},session);await ready();
+ await browser.cdp.send('Page.navigate',{url:pathToFileURL(artifact).href+'#layout=calls-v7&axis=horizontal&x=-900000&y=-900000&z=4&node='+encodeURIComponent(legacyNode)},session);await ready();
  const restored=await evaluate(`JSON.parse(document.getElementById('canvas').dataset.selectedBounds)`),restoredSpace=await state();assert.ok(fitsFileEntrance(restored,restoredSpace));checks.push('old-grid-reading-links-refit-selected-box');
  // An app preview has a srcdoc URL, which may reject browser history changes.
  await browser.cdp.send('Page.navigate',{url:'about:blank'},session);
