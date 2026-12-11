@@ -323,6 +323,7 @@ function fitCamera(n){
  return {k,x:width/2-(n.x+n.w/2)*k,y:fileTop-n.y*k*aspect};
 }
 function minimum(){return connectionView ? .55 : fitCamera(root).k*.55;}
+function maximum(){return connectionView?.maxZoom??mapMaxZoom;}
 function setFileAspect(file){
  expandedFile=file?.methodCount?file:null;
  stretchY=expandedFile?.aspectCorrection||1;
@@ -350,7 +351,7 @@ function summaryBox(item,view){
 }
 function zoom(factor,x=width/2,y=height/2){
  zoomPoint={x,y};
- const k=clamp(target.k*factor,minimum(),connectionView?5:mapMaxZoom);
+ const k=clamp(target.k*factor,minimum(),maximum());
  const oldAspect=connectionView?1:stretchY;
  const wx=(x-target.x)/target.k,wy=(y-target.y)/(target.k*oldAspect);
  // As an overview card gives way to its region, carry the same point into that region.
@@ -413,7 +414,8 @@ function wrapConnectionLabel(value,maxWidth,isCenter=false){
 function layoutConnections(center,callers,callees,width,height,measure){
  const vertical=width<750,outer=20,gap=vertical?54:72;
  const cardW=vertical?Math.min(258,width-2*outer-48):Math.min(252,(width-2*outer-2*gap-24)/3);
- const centerW=vertical?Math.min(300,width-2*outer):cardW+24;
+ const hasContents=Boolean(center.children?.length);
+ const centerW=vertical?Math.min(300,hasContents?width/1.5-12:width-2*outer):cardW+24;
  const anchorY=(height-10)/2;
  function card(n,w,isCenter=false){
   const lines=measure(n.label,w-28,isCenter);
@@ -422,6 +424,7 @@ function layoutConnections(center,callers,callees,width,height,measure){
   return {n,lines,w,h,subtitle,alpha:1,depth:0,connection:true,center:isCenter};
  }
  const home=card(center,centerW,true);
+ if(hasContents)home.h=132+(home.lines.length-1)*19;
  home.x=(width-home.w)/2;home.y=anchorY-home.h/2;
  function branch(items,direction){
   const result=[];
@@ -443,7 +446,28 @@ function layoutConnections(center,callers,callees,width,height,measure){
   }
   return result;
  }
- return {cards:[...branch(callers,-1),home,...branch(callees,1)],vertical};
+ return {cards:[...branch(callers,-1),home,...branch(callees,1)],home,vertical};
+}
+function layoutConnectionContents(home,contents){
+ if(!contents.length)return [];
+ const inset=14,top=62+(home.lines.length-1)*19;
+ const width=home.w-inset*2,height=home.h-top-inset;
+ const columns=Math.min(contents.length,Math.ceil(Math.sqrt(contents.length*width/height*.42)));
+ const rows=Math.ceil(contents.length/columns),stepX=width/columns,stepY=height/rows;
+ const gapX=Math.min(12,stepX*.18),gapY=Math.min(10,stepY*.18);
+ return contents.map((n,i)=>{
+  const row=Math.floor(i/columns),column=i%columns;
+  const rowSize=Math.min(columns,contents.length-row*columns);
+  const x=home.x+inset+(columns-rowSize)*stepX/2+column*stepX+gapX/2;
+  const y=home.y+top+row*stepY+gapY/2;
+  return {n,x,y,w:stepX-gapX,h:stepY-gapY,connection:true,connectionChild:true};
+ });
+}
+function connectionContentOpacity(box,scale){
+ return Math.min(clamp((scale-1.14)/.3,0,1),clamp((box.w-70)/34,0,1),clamp((box.h-22)/16,0,1));
+}
+function projectConnectionBox(item,{x,y,k}){
+ return {...item,x:item.x*k+x,y:item.y*k+y,w:item.w*k,h:item.h*k};
 }
 function connectionNeighborhood(center,edges,byId){
  const owners=new Set();
@@ -486,6 +510,10 @@ function refreshConnections(){
  const callees=ordered.filter(link=>!link.incoming).map(link=>link.n);
  const layout=layoutConnections(selected,callers,callees,width,height,wrapConnectionLabel);
  Object.assign(connectionView,layout);
+ const contents=selected.kind==='file'?selected.sections.flatMap(section=>section.blocks.flatMap(block=>block.ids.map(id=>nodes.get(id)))):selected.children;
+ connectionView.contents=layoutConnectionContents(layout.home,contents);
+ const first=connectionView.contents[0];
+ connectionView.maxZoom=first?Math.max(5,116/first.w,48/first.h):5;
  const {neighbors,total}=connectionView,count=neighbors.size;
  document.getElementById('connection-summary').textContent=count?count.toLocaleString()+' connected '+(count===1?'block':'blocks'):'';
  for(const card of layout.cards){
@@ -564,7 +592,7 @@ function inScope(n){
 function drawBox(item,p){
  const {n,x,y,w,h}=item;
  const connected=focus.ids.has(n.id);
- const emphasis=focus.ids.size?(connected?1:focus.containers.has(n.id)?.85:.15):inScope(n)?1:.18;
+ const emphasis=item.connectionChild?1:focus.ids.size?(connected?1:focus.containers.has(n.id)?.85:.15):inScope(n)?1:.18;
  ctx.save();ctx.globalAlpha=item.alpha*emphasis;
  const active=selected?.id===n.id||hover?.id===n.id,emphasized=active||connected;
  const [tone,fill]=roleColors[theme][n.role||'support'];
@@ -591,7 +619,7 @@ function drawMethodSections(item,p){
  ctx.restore();
 }
 function drawLabels(item,p){
- const {n,x,y,w,h}=item;ctx.save();ctx.globalAlpha=item.alpha*(focus.ids.size?(focus.ids.has(n.id)?1:focus.containers.has(n.id)?.85:.15):1);
+ const {n,x,y,w,h}=item;ctx.save();ctx.globalAlpha=item.alpha*(focus.ids.size&&!item.connectionChild?(focus.ids.has(n.id)?1:focus.containers.has(n.id)?.85:.15):1);
  // A glyph-sized background outline keeps bright lines from striking through letters.
  const [tone,fill]=roleColors[theme][n.role||'support'];
  ctx.fillStyle=n.kind==='folder'&&!item.summary&&!item.connection?p.bg:fill;
@@ -604,6 +632,20 @@ function drawLabels(item,p){
   if(item.featured&&h>=96&&n.subtitle)text(n.subtitle,x+inset,baseline+44,w-2*inset,'13px system-ui',p.muted);
   ctx.restore();return;
  }
+ if(item.connectionChild){
+  const inset=clamp(w*.07,8,14),inner=w-inset*2;
+  const font=n.kind==='method'?'600 13px ui-monospace,monospace':'650 14px system-ui';
+  const lines=methodLabelLines(n.label,inner,font);
+  if(lines.length===2&&h>=50){
+   text(lines[0],x+inset,y+h/2-3,inner,font,p.ink);
+   text(lines[1],x+inset,y+h/2+15,inner,font,p.ink);
+  }else{
+   const caption=n.kind==='folder'?'Folder':n.kind==='file'?'File':'L'+n.line;
+   text(n.label,x+inset,y+(h>=55?h/2-3:h/2+5),inner,font,p.ink);
+   if(h>=55)text(caption,x+inset,y+h/2+16,inner,'11px system-ui',tone);
+  }
+  ctx.restore();return;
+ }
  if(item.connection){
   const inset=14*camera.k,lineHeight=19*camera.k,first=y+(item.center?28:24)*camera.k;
   const font=item.center?`650 ${15*camera.k}px system-ui`:`600 ${13*camera.k}px ui-monospace,monospace`;
@@ -611,6 +653,7 @@ function drawLabels(item,p){
   const captionY=first+item.lines.length*lineHeight+2*camera.k;
   text(item.caption,x+inset,captionY,w-inset*2,`${11*camera.k}px system-ui`,tone);
   if(item.subtitle)text(item.subtitle,x+inset,captionY+16*camera.k,w-inset*2,`${11*camera.k}px system-ui`,p.muted);
+  if(item.contentsOpacity!==undefined)text('Zoom in to see contents',x+inset,y+h*.76,w-inset*2,'12px system-ui',p.muted,Math.max(0,1-item.contentsOpacity*2));
   ctx.restore();return;
  }
  if(n.kind==='method'){
@@ -998,11 +1041,12 @@ function drawEdges(p,overview,moving,time){
   return {labels:[],routes:[],changing:false};
  }
  const view={...camera,aspect:connectionView?1:stretchY};
- const onScreen=new Map(visible.map(box=>[boxKey(box),box]));
+ const edgeBoxes=connectionView?visible.filter(box=>!box.connectionChild):visible;
+ const onScreen=new Map(edgeBoxes.map(box=>[boxKey(box),box]));
  const context=JSON.stringify([selected?.id,edgeMode,Boolean(connectionView)]);
  const reset=edgeScene?.context!==context;
  if(reset||!moving){
-  const boxes=visible.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.53);
+  const boxes=edgeBoxes.filter(box=>box.n!==root&&Boolean(box.summary)===overview&&box.alpha>.53);
   const signature=JSON.stringify([readingScope?.id,...boxes.map(boxKey)]);
   const scale=edgeScene?view.k/edgeScene.view.k:1;
   if(reset||signature!==edgeScene.signature||scale<.8||scale>1.25||view.aspect!==edgeScene.view.aspect){
@@ -1090,7 +1134,7 @@ function placeEdgeLabels(labels,paths,cards,frame,measure){
 }
 function drawEdgeLabels(edges,textBounds,p){
  const cards=visible.filter(box=>box.n!==root&&box.alpha>.2&&
-  (box.summary||box.n.kind==='method'||(box.n.kind==='file'&&!box.n.methodCount)||detail(box.n)<.5));
+  (box.connection||box.summary||box.n.kind==='method'||(box.n.kind==='file'&&!box.n.methodCount)||detail(box.n)<.5));
  const frame={left:8,top:connectionView?56:8,right:width-8,bottom:height-66};
  ctx.save();ctx.font='600 11px system-ui';
  const placements=placeEdgeLabels(edges.labels,edges.routes.map(edge=>edge.route.points),[...cards,...textBounds],frame,value=>ctx.measureText(value).width);
@@ -1158,10 +1202,18 @@ function draw(time){
  readingPath=new Set(selected?ancestors(selected).flatMap(n=>[n.id,n.alias?.id]).filter(Boolean):[]);
  readingReveal=selected?selectionReveal(selected,camera.k):0;
  const coarse=connectionView?0:summaryOpacity(camera.k);
+ let offscreen=false,contentsOpacity=0;
  visible=[];
  if(connectionView){
-  visible=connectionView.cards.map(item=>({...item,x:item.x*camera.k+camera.x,y:item.y*camera.k+camera.y,w:item.w*camera.k,h:item.h*camera.k}))
-   .filter(item=>item.center||item.x<width+80&&item.x+item.w>-80&&item.y<height+80&&item.y+item.h>-80);
+  const withinMargin=box=>box.x<width+80&&box.x+box.w>-80&&box.y<height+80&&box.y+box.h>-80;
+  visible=connectionView.cards.map(item=>projectConnectionBox(item,camera)).filter(item=>item.center||withinMargin(item));
+  offscreen=visible.length<connectionView.cards.length||visible.some(box=>box.y<56||box.y+box.h>height-66||box.x<0||box.x+box.w>width);
+  if(connectionView.contents.length){
+   const boxes=connectionView.contents.map(item=>projectConnectionBox(item,camera));
+   contentsOpacity=connectionContentOpacity(boxes[0],camera.k);
+   visible.find(item=>item.center).contentsOpacity=contentsOpacity;
+   if(contentsOpacity>.01)visible.push(...boxes.filter(withinMargin).map(box=>({...box,alpha:contentsOpacity})));
+  }
  }else{
   if(coarse<1)collect(root,1-coarse);
   if(coarse>0)visible.push(...overviewCards.map((item,i)=>({...summaryBox(item,camera),summary:true,featured:i===0,alpha:coarse})));
@@ -1183,8 +1235,9 @@ function draw(time){
  nodeLabelBounds=null;
  if(edgePointer)showArrowTooltip(gesturing||edgeMap.changing?null:nearestArrow(drawnRoutes,drawnEdgeLabels,edgePointer),edgePointer);
  canvas.dataset.highlightedNodes=JSON.stringify([...focus.ids]);canvas.dataset.highlightedEdges=String(focus.edges);
- const offscreen=connectionView&&(visible.length<connectionView.cards.length||visible.some(box=>box.y<56||box.y+box.h>height-66||box.x<0||box.x+box.w>width));
- document.getElementById('hint').textContent=connectionView?(offscreen?'Drag to see more connections':'Click a neighbor to follow its connections'):'Click a block for connections · Scroll to zoom';
+ document.getElementById('hint').textContent=connectionView?
+  (contentsOpacity>.45?'Click a block to follow its connections':offscreen?'Drag to see more connections':'Click a neighbor to follow its connections'):
+  'Click a block for connections · Scroll to zoom';
  const selectedBox=visible.find(item=>item.n.id===selected?.id);canvas.dataset.selectedBounds=selectedBox?JSON.stringify({x:selectedBox.x,y:selectedBox.y,w:selectedBox.w,h:selectedBox.h}):'';
  canvas.dataset.zoom=camera.k.toFixed(6);canvas.dataset.cameraX=camera.x.toFixed(3);canvas.dataset.cameraY=camera.y.toFixed(3);canvas.dataset.visibleNodes=String(visible.length);canvas.dataset.ready='true';
  const current=hit(anchor.x,anchor.y);const detail=connectionView?'Connections':coarse>.5?'Project':visible.some(v=>v.n.kind==='method'&&v.alpha>.7)?'Methods':visible.some(v=>v.n.kind==='file'&&v.alpha>.7)?'Files':'Folders';
@@ -1314,6 +1367,7 @@ function resize(){
  hideArrowTooltip();zoomPoint=null;
  edgeScene=previousEdgeScene=null;
  const dx=(w-width)/2,dy=(h-height)/2;
+ const oldHome=connectionView?.home;
  const coarse=initialized&&!connectionView&&summaryOpacity(target.k)>.9;
  const anchor=selected?.kind==='method'?selected:expandedFile||selected||readingScope||root;
  width=w;height=h;overviewCards=layoutOverview(overviewItems,width,height);
@@ -1327,7 +1381,12 @@ function resize(){
   const current=p.get('layout')===layoutVersion&&p.get('axis')===(verticalFiles?'vertical':'horizontal');
   const node=nodes.get(p.get('node'));
   if(node)selected=node;
-  if(p.get('view')==='connections'&&node&&node!==root){fit(node,true);showConnections(node);}
+  if(p.get('view')==='connections'&&node&&node!==root){
+   fit(node,true);showConnections(node);
+   if(current&&k>=minimum()&&k<=maximum()&&Number.isFinite(k+x+y)){
+    target={k,x,y};camera={...target};
+   }
+  }
   else if(current&&k>0&&Number.isFinite(k+x+y)){
    const file=nodes.get(p.get('file'));
    if(file?.kind==='file')setFileAspect(file);
@@ -1339,7 +1398,11 @@ function resize(){
   const {original}=connectionView;
   if(axisChanged){setFileAspect(expandedFile);original.camera=fitCamera(original.anchor.alias||original.anchor);}
   else{original.camera.x+=dx;original.camera.y+=dy;}
-  refreshConnections();target={x:0,y:0,k:1};camera={...target};
+  refreshConnections();
+  const {home}=connectionView,k=clamp(target.k,minimum(),maximum());
+  target={k,x:target.x+dx+(oldHome.x+oldHome.w/2)*target.k-(home.x+home.w/2)*k,
+   y:target.y+dy+(oldHome.y+oldHome.h/2)*target.k-(home.y+home.h/2)*k};
+  camera={...target};
  }else if(coarse){
   fit(root,true);
  }else if(axisChanged){

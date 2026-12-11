@@ -29,6 +29,8 @@ const linkedSiblingFiles=endpointFiles.find(([a,b])=>a!==b&&a.parent===b.parent&
 const linkedFolder=linkedSiblingFiles?byId.get(linkedSiblingFiles[0].parent):null;
 const area=data.nodes.find(node=>node.parent==='root'&&node.kind==='folder'&&linkedAreas.has(node.path));
 const linkedFile=endpointFiles.find(([a,b])=>a!==b)?.[0];
+const subfolder=data.nodes.find(node=>node.kind==='folder'&&node.parent==='dir:TeamCode')||
+ data.nodes.find(node=>node.kind==='folder'&&node.parent!=='root'&&byId.get(node.parent)?.kind==='folder'&&!node.path.startsWith('.'));
 const browser=new ChromeVisualBrowser(findChrome()),session=await browser.sessionPromise,checks=[],captures=[],errors=[];
 browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
 async function evaluate(expression){const r=await browser.cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},session);if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
@@ -70,8 +72,8 @@ async function hoverArrow(types){
 function fitsFileEntrance(box,space){
  return box&&box.x>=0&&box.y>=0&&box.x+box.w<=space.width+.1&&box.y<space.height-60;
 }
-async function clickBlock(labels){
- const spot=await evaluate(`new Promise(resolve=>{
+async function findBlock(labels){
+ return evaluate(`new Promise(resolve=>{
   const c=document.getElementById('canvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),hits=[];
   const wanted=new Set(${JSON.stringify(labels)}),fill=ctx.fillText;
   ctx.fillText=function(text,x,y,...args){
@@ -82,6 +84,9 @@ async function clickBlock(labels){
   c.dispatchEvent(new PointerEvent('pointerleave'));
   requestAnimationFrame(()=>{ctx.fillText=fill;resolve(hits[0]||null);});
  })`);
+}
+async function clickBlock(labels){
+ const spot=await findBlock(labels);
  assert.ok(spot,'At least one requested block must be visible: '+labels.join(', '));
  const {x,y}=spot;
  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1},session);
@@ -205,6 +210,42 @@ try{
   assert.ok(await edgeCount()>0,'Opening a folder must show the links between its files');
   await capture('narrow-folder-links');checks.push('folder-renders-directed-file-links');
  }
+ if(subfolder){
+  const subject=byId.get(subfolder.parent);
+  await search(subject);
+  await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
+  await assertCentered(subject);
+  assert.equal(await findBlock([subfolder.label]),null,'Contents wait for a readable zoom');
+  const atRest=await state(),zoomPoint={x:atRest.left+atRest.width/2,y:atRest.top+(atRest.height-10)/2};
+  const wheel=deltaY=>browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',...zoomPoint,deltaX:0,deltaY},session);
+  await wheel(-180);await ready();
+  assert.ok(await findBlock([subfolder.label]),'Zoom reveals the real immediate subfolder');
+  const zoomed=await state();
+  assert.equal(zoomed.level,'Connections');assert.equal(zoomed.selected,subject.id);assert.equal(zoomed.pageY,0);
+  await capture('nested-folder-in-connections');checks.push('zoom-reveals-subfolder-inside-connections');
+  await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:610,height:850,deviceScaleFactor:1,mobile:false},session);await ready();
+  assert.equal((await state()).k,zoomed.k,'Resizing preserves the selected block’s zoom');
+  assert.ok(await findBlock([subfolder.label]));
+  await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:535,height:850,deviceScaleFactor:1,mobile:false},session);await ready();
+  checks.push('connection-contents-stay-expanded-on-resize');
+  await wheel(180);await ready();
+  assert.equal(await findBlock([subfolder.label]),null,'Zooming out collapses the contents again');
+  await wheel(-180);await ready();
+  await evaluate(`new Promise((resolve,reject)=>{const start=Date.now();function saved(){if(Number(new URLSearchParams(location.hash.slice(1)).get('z'))>1.5)return resolve();if(Date.now()-start>2500)return reject(new Error('Expanded view was not saved'));requestAnimationFrame(saved)}saved()})`);
+  await browser.cdp.send('Page.reload',{},session);await ready();
+  assert.ok(await findBlock([subfolder.label]),'A saved connections address restores the zoomed contents');
+  await clickBlock([subfolder.label]);await assertCentered(subfolder);
+  await evaluate(`document.getElementById('back-to-map').click()`);await ready();
+  assert.notEqual((await state()).level,'Connections');
+  checks.push('connection-contents-collapse-restore-and-recenter');
+ }
+ await search(file);
+ await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
+ await evaluate(`document.getElementById('in').click()`);await ready();
+ assert.ok(await findBlock([method.label]),'File contents reveal methods through the same zoom control');
+ await clickBlock([method.label]);await assertCentered(method);
+ await evaluate(`document.getElementById('back-to-map').click()`);await ready();
+ checks.push('zoom-reveals-clickable-methods-inside-files');
  await search(file);assert.ok(await evaluate(`document.getElementById('canvas').dataset.selectedBounds`),'Selected file must remain visible through collapsed ancestors');await capture('narrow-file');assert.ok((await state()).width>=500);assert.ok(await evaluate(`document.getElementById('inspector').getBoundingClientRect().top-document.getElementById('canvas').getBoundingClientRect().bottom>=8`),'Narrow source details must leave the full map width clear');checks.push('narrow-canvas-and-docked-details');
  await evaluate(`document.querySelector('#inspector .heading button').click()`);await ready();
  await evaluate(`document.getElementById('canvas').focus();document.getElementById('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);await ready();

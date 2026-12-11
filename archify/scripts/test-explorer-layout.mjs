@@ -56,6 +56,22 @@ const names=[['root','','folder'],['area','area','folder','root'],['entry','area
  ['run','area/run.py','method','entry'],['helper','area/run.py','method','entry'],['support','support','folder','root'],
  ['util','support/util.py','file','support'],['read','support/util.py','method','util']];
 const byId=new Map(names.map(([id,path,kind,parent])=>[id,{id,label:id,path,kind,parent}]));
+for(const count of [1,3,42]){
+ const contents=Array.from({length:count},(_,i)=>node('child'+i,'Child '+i));
+ const subject={...byId.get('area'),children:contents};
+ for(const width of [288,503,1200]){
+  const {home}=scope.layoutConnections(subject,[],[],width,650,scope.wrapConnectionLabel);
+  const children=scope.layoutConnectionContents(home,contents);
+  assert.equal(children.length,count);
+  for(const box of children){
+   assert.ok(box.x>home.x&&box.x+box.w<home.x+home.w&&box.y>home.y&&box.y+box.h<home.y+home.h);
+   assert.ok(children.every(other=>other===box||!intersects(box,other)));
+   assert.equal(scope.connectionContentOpacity(box,1),0);
+   const scale=Math.max(1.55,110/box.w,42/box.h);
+   assert.equal(scope.connectionContentOpacity(scope.projectConnectionBox(box,{x:0,y:0,k:scale}),scale),1);
+  }
+ }
+}
 const links=[{from:'run',to:'helper',kind:'call'},{from:'run',to:'run',kind:'call'},
  {from:'run',to:'read',kind:'call'},{from:'read',to:'run',kind:'reference'},
  {from:'entry',to:'util',kind:'import'},{from:'helper',to:'read',kind:'call'}];
@@ -89,4 +105,4 @@ for(const [i,box] of placements.entries()){
 const filled=[{x:0,y:0,w:400,h:300}];
 assert.equal(scope.placeEdgeLabels(badges,routes,filled,frame,value=>ctx.measureText(value).width).length,0,'A badge waits for a free spot rather than covering the map');
 
-console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions','centered-selection','folder-and-file-link-projection','method-neighbors-and-recursion','unlinked-blocks']}));
+console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions','centered-selection','folder-and-file-link-projection','method-neighbors-and-recursion','unlinked-blocks','zoom-reveals-contained-children']}));
