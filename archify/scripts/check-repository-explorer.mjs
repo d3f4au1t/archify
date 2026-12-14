@@ -31,6 +31,7 @@ const area=data.nodes.find(node=>node.parent==='root'&&node.kind==='folder'&&lin
 const linkedFile=endpointFiles.find(([a,b])=>a!==b)?.[0];
 const subfolder=data.nodes.find(node=>node.kind==='folder'&&node.parent==='dir:TeamCode')||
  data.nodes.find(node=>node.kind==='folder'&&node.parent!=='root'&&byId.get(node.parent)?.kind==='folder'&&!node.path.startsWith('.'));
+const chassis=data.nodes.find(node=>node.kind==='folder'&&node.path.endsWith('/ftc/teamcode/subsystems/chassis'));
 const browser=new ChromeVisualBrowser(findChrome()),session=await browser.sessionPromise,checks=[],captures=[],errors=[];
 browser.cdp.subscribe(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails.exception?.description||event.params.exceptionDetails.text);});
 async function evaluate(expression){const r=await browser.cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},session);if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
@@ -38,7 +39,7 @@ async function ready(){await evaluate(`new Promise((resolve,reject)=>{const star
 async function capture(name){const r=await browser.cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);const p=resolve(out,name+'.png');await writeFile(p,Buffer.from(r.data,'base64'));captures.push(p);}
 async function edgeCount(){return evaluate(`Number(document.getElementById('canvas').dataset.visibleEdges)`);}
 async function state(){return evaluate(`(()=>{const c=document.getElementById('canvas'),r=c.getBoundingClientRect();return{k:Number(c.dataset.zoom),x:Number(c.dataset.cameraX),y:Number(c.dataset.cameraY),left:r.x,top:r.y,width:r.width,height:r.height,level:c.dataset.level,pageX:scrollX,pageY:scrollY,selected:document.getElementById('inspector').dataset.node}})()`);}
-async function hoverArrow(types){
+async function hoverArrow(types,{bundle=false}={}){
  const colors=[...html.matchAll(/arrows:\[([^\]]+)\]/g)].flatMap(match=>[...match[1].matchAll(/#([a-f\d]{6})/gi)].map(color=>parseInt(color[1],16)));
  // Find a real colored stroke on the canvas without depending on fixed camera coordinates.
  const screen=await evaluate(`(()=>{
@@ -52,7 +53,8 @@ async function hoverArrow(types){
     const clientX=r.x+(x+.5)*sx,clientY=r.y+(y+.5)*sy;
     if(document.elementFromPoint(clientX,clientY)!==c)continue;
     c.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX,clientY}));
-    if(!tip.hidden&&${JSON.stringify(types)}.includes(tip.querySelector('strong').textContent.split(' · ')[0]))return {x:clientX,y:clientY};
+    const heading=tip.querySelector('strong').textContent;
+    if(!tip.hidden&&(${bundle}?heading.includes('call')&&heading.includes('import'):${JSON.stringify(types)}.includes(heading.split(' · ')[0])))return {x:clientX,y:clientY};
    }
   }
   return null;
@@ -61,7 +63,7 @@ async function hoverArrow(types){
  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...screen},session);
  const report=await evaluate(`(()=>{
   const tip=document.getElementById('edge-tooltip'),box=tip.getBoundingClientRect(),stage=document.getElementById('stage').getBoundingClientRect();
-  return {type:tip.querySelector('strong').textContent.split(' · ')[0],
+  return {type:tip.querySelector('strong').textContent,
    endpoints:[...tip.querySelectorAll('dd')].map(endpoint=>endpoint.firstChild?.textContent),
    shown:!tip.hidden,inside:box.left>=stage.left&&box.top>=stage.top&&box.right<=stage.right&&box.bottom<=stage.bottom};
  })()`);
@@ -203,6 +205,33 @@ try{
  if(linkedAreas.size>0&&linkedAreas.size<=8){
   assert.ok(await edgeCount()>0,'Narrow overview must retain directed links');
   checks.push('narrow-overview-retains-directed-links');
+ }
+ if(chassis){
+  await search(chassis);
+  await evaluate(`Array.from(document.querySelectorAll('#inspector button')).find(b=>b.textContent==='Fit connections').click()`);await ready();
+  await assertCentered(chassis);
+  const atRest=await state();
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:atRest.left+atRest.width/2,y:atRest.top+atRest.height/2,deltaX:0,deltaY:100},session);await ready();
+  const positions=new Map();
+  for(const name of ['scripts','auto','teleop','RobotHardware.java','chassis','Constants.java','PedroCore','LoopTimer.java']){
+   const spot=await findBlock([name]);assert.ok(spot,name+' is visible in the compact Connections map');positions.set(name,spot.y);
+  }
+  const y=name=>positions.get(name);
+  assert.ok(y('scripts')<y('auto')&&y('auto')<y('RobotHardware.java')&&y('RobotHardware.java')<y('chassis'));
+  assert.ok(Math.abs(y('auto')-y('teleop'))<2,'Peers with the same dependency share a row');
+  assert.ok(['Constants.java','LoopTimer.java'].every(name=>Math.abs(y(name)-y('PedroCore'))<5));
+  const paths=await edgeCount();assert.equal(paths,8,'Compact chassis diagram follows the dependency paths');
+  await capture('chassis-dependency-paths');
+  const arrow=await hoverArrow([],{bundle:true});assert.match(arrow.type,/calls?.*imports?/);
+  await capture('chassis-link-breakdown');
+  const filter=async value=>{
+   await evaluate(`(()=>{const e=document.getElementById('edges');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change'))})()`);await ready();
+  };
+  await filter('full');assert.ok(await edgeCount()>paths,'All links restores shortcuts between blocks');
+  await filter('selected');assert.equal(await edgeCount(),7,'Selected only restores all seven direct neighbors');
+  await filter('all');
+  await evaluate(`document.getElementById('back-to-map').click()`);await ready();
+  checks.push('chassis-dependencies-read-in-source-order','bundled-arrows-retain-types-and-shortcuts');
  }
  if(linkedFolder){
   await search(linkedFolder);await evaluate(`document.querySelector('#inspector .heading button').click()`);await ready();

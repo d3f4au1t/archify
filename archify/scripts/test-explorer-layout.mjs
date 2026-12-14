@@ -5,6 +5,7 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../assets/repository-explorer.html',import.meta.url),'utf8');
 const ctx={measureText:value=>({width:[...value].length*7.8})};
 const scope=vm.createContext({ctx,clamp:(v,min,max)=>Math.max(min,Math.min(max,v))});
+vm.runInContext(readFileSync(new URL('../assets/method-layout.js',import.meta.url),'utf8'),scope);
 for(const [start,end] of [
  ['function layoutOverview(','function layout(n)'],
  ['function methodLabelLines(','function rounded('],
@@ -81,12 +82,33 @@ for(const [id,peer] of [['area','support'],['entry','util']]){
  assert.deepEqual([...graph.neighbors.keys()],[peer],'Cross-boundary links use the nearest peer at the selected level');
  assert.equal(graph.neighbors.get(peer).incoming,1);
  assert.equal(graph.neighbors.get(peer).outgoing,3);
- assert.equal(graph.links.find(link=>link.kind==='call').count,2,'Repeated calls share one directed arrow');
+ assert.equal(graph.links.find(link=>link.kinds.call).kinds.call,2,'Repeated calls share one directed arrow');
 }
 const method=scope.connectionNeighborhood(byId.get('run'),links,byId);
 assert.deepEqual([...method.neighbors.keys()],['helper','read'],'Method views retain exact method endpoints');
 assert.equal(method.links.find(link=>link.from==='run'&&link.to==='run').count,1,'Recursive calls remain visible');
 assert.equal(scope.connectionNeighborhood(byId.get('util'),[],byId).total,0,'Unlinked blocks still have a neighborhood');
+
+const subject={...byId.get('run'),label:'run()'};
+const dependencyA=byId.get('helper'),dependencyB=byId.get('read');
+const fixture=new Map(byId).set(subject.id,subject);
+const chain=scope.connectionNeighborhood(subject,[...links.filter(e=>e.from==='run'&&e.to!=='run'),
+ {from:'helper',to:'read',kind:'call'},{from:'helper',to:'read',kind:'reference'}],fixture);
+assert.equal(chain.total,2,'Neighbor links do not inflate the subject’s direct link count');
+assert.equal(chain.links.find(edge=>edge.from==='run'&&edge.to==='read').shortcut,true);
+const peer=chain.links.find(edge=>edge.from==='helper'&&edge.to==='read');
+assert.equal(peer.direct,false);
+assert.equal(peer.count,2);
+assert.deepEqual({...peer.kinds},{call:1,reference:1},'A single arrow retains each link type');
+for(const width of [503,1200]){
+ const {home,cards,vertical}=scope.layoutConnections(subject,[],[dependencyB,dependencyA],width,650,scope.wrapConnectionLabel,chain.links);
+ const axis=vertical?'y':'x';
+ assert.ok(cards.find(box=>box.n===dependencyB)[axis]>cards.find(box=>box.n===dependencyA)[axis]);
+ assert.ok(cards.find(box=>box.n===dependencyA)[axis]>home[axis]);
+}
+const cyclic=[...chain.links,{from:'read',to:'helper'}];
+const [layer]=scope.connectionLayers([dependencyA,dependencyB],cyclic,false);
+assert.equal(layer.length,2,'Mutually dependent blocks share a level');
 // Two close parallel arrows and a crossing share a corridor with a visible heading.
 const routes=[[[30,96],[365,96]],[[75,116],[365,116]],[[211,40],[211,240]]];
 const badges=routes.map((points,i)=>({points,color:'white',count:3-i,value:['Imports 24','Calls 3','References'][i]}));
@@ -105,4 +127,4 @@ for(const [i,box] of placements.entries()){
 const filled=[{x:0,y:0,w:400,h:300}];
 assert.equal(scope.placeEdgeLabels(badges,routes,filled,frame,value=>ctx.measureText(value).width).length,0,'A badge waits for a free spot rather than covering the map');
 
-console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions','centered-selection','folder-and-file-link-projection','method-neighbors-and-recursion','unlinked-blocks','zoom-reveals-contained-children']}));
+console.log(JSON.stringify({ok:true,widths:[320,390,503,850,1200],checks:['bounded-overview','full-method-labels','clear-card-gutters','vertical-arrow-corridor','captions-clear-arrows-headings-and-other-captions','centered-selection','folder-and-file-link-projection','method-neighbors-and-recursion','unlinked-blocks','zoom-reveals-contained-children','peer-links-and-shortcuts','dependency-ranks-and-cycles']}));

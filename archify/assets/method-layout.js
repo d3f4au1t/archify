@@ -1,3 +1,22 @@
+// Directed cycles are kept together when laying out calls and dependencies.
+function dependencyComponents(ids, next) {
+  const index = new Map(), low = new Map(), stack = [], onStack = new Set(), components = [];
+  function visit(id) {
+    index.set(id, index.size); low.set(id, index.size - 1); stack.push(id); onStack.add(id);
+    for (const target of next.get(id) || []) {
+      if (!index.has(target)) { visit(target); low.set(id, Math.min(low.get(id), low.get(target))); }
+      else if (onStack.has(target)) low.set(id, Math.min(low.get(id), index.get(target)));
+    }
+    if (low.get(id) !== index.get(id)) return;
+    const members = [];
+    let node;
+    do { node = stack.pop(); onStack.delete(node); members.push(node); } while (node !== id);
+    components.push(members);
+  }
+  for (const id of ids) if (!index.has(id)) visit(id);
+  return components;
+}
+
 function layoutMethods(file, outgoing, vertical = false) {
   const cardWidth = 304, cardHeight = 96;
   const rowGap = 40, componentGap = 24, blockGap = 96;
@@ -32,20 +51,8 @@ function layoutMethods(file, outgoing, vertical = false) {
       }
       connected.sort(order);
       // Collapse recursive cycles before ranking; every other local call advances right.
-      const index = new Map(), low = new Map(), stack = [], onStack = new Set(), components = [];
-      function visit(id) {
-        index.set(id, index.size); low.set(id, index.get(id)); stack.push(id); onStack.add(id);
-        for (const target of next.get(id)) {
-          if (!index.has(target)) { visit(target); low.set(id, Math.min(low.get(id), low.get(target))); }
-          else if (onStack.has(target)) low.set(id, Math.min(low.get(id), index.get(target)));
-        }
-        if (low.get(id) === index.get(id)) {
-          const members = []; let target;
-          do { target = stack.pop(); onStack.delete(target); members.push(byId.get(target)); } while (target !== id);
-          components.push({members: members.sort(order), next: new Set(), parents: new Set(), rank: 0});
-        }
-      }
-      for (const m of connected) if (!index.has(m.id)) visit(m.id);
+      const components = dependencyComponents(connected.map(m => m.id), next)
+        .map(members => ({members: members.map(id => byId.get(id)).sort(order), next: new Set(), parents: new Set(), rank: 0}));
       const componentOf = new Map();
       for (const component of components) for (const m of component.members) componentOf.set(m.id, component);
       for (const m of connected) for (const id of next.get(m.id)) {
